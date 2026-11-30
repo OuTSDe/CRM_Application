@@ -39,7 +39,8 @@
  *  - Records made in demo mode carry _test = Yes: they send no reminders and are listed for clean-up.
  */
 
-var VERSION = '3.9.1';   // 30 Nov: 'Waive car park charges' tick (cost sheets at ₹0 parking), given to Cyril. See ACCORD_CHANGES_2026-11-30_COSTSHEET.md
+var VERSION = '3.9.2';   // 30 Nov (b): faster requests: migrations checked once per version, pulls read only what changed, timings returned. See ACCORD_CHANGES_2026-11-30_SPEED.md
+// var VERSION = '3.9.1';   // 30 Nov: 'Waive car park charges' tick (cost sheets at ₹0 parking), given to Cyril. See ACCORD_CHANGES_2026-11-30_COSTSHEET.md
 // var VERSION = '3.9.0';   // 22 Nov: booking adjustments, ledger-only (furniture / barter) entries and receipts without an official payment mode removed. See ACCORD_CHANGES_2026-11-22_ADJUSTMENTS.md
 // var VERSION = '3.8.7';   // 12 Nov (h): a new user or partner whose number is already taken gets the next free one
 // var VERSION = '3.8.6';   // 12 Nov (g): follow-ups close when anyone logs contact; ticks for adding partners and project documents.
@@ -246,11 +247,21 @@ function cleanBackups390() {
   props.setProperty('backups390done', now_());
   return 'all ' + done.length + ' backups cleaned';
 }
+/* 30 Nov (3.9.2): every request used to check four migration flags in Script Properties (a slow service, four calls).
+   Now one cache lookup says this version is fully migrated; the flags are read only when the cache has forgotten. */
+function migrateAll_() {
+  var key = 'mig:' + VERSION;
+  try { if (scache_().get(key)) return; } catch (e) {}
+  migrate36_(); migrate386_(); migrate390_(); migrate391_();
+  var p = PropertiesService.getScriptProperties();
+  if (['migrated36', 'migrated386', 'migrated390', 'migrated391'].every(function (k) { return p.getProperty(k) === 'yes'; })) { try { scache_().put(key, '1', CACHE_TTL_); } catch (e) {} }
+}
 function doGet() { return out_({ ok: true, app: 'Accord', version: VERSION, hint: 'POST JSON to use the API' }); }
 function doPost(e) {
   try {
     var req = JSON.parse(e.postData.contents);
-    migrate36_(); migrate386_(); migrate390_(); migrate391_();
+    var t0 = Date.now();
+    migrateAll_();
     switch (req.action) {
       case 'ping': return out_({ ok: true, version: VERSION, sheet: SpreadsheetApp.getActive().getName(), users: read_('users').length, folder: DATA_PATH, folderUrl: root_().getUrl(), serverTime: now_() });
       case 'login': return out_(login_(req));
@@ -259,9 +270,9 @@ function doPost(e) {
       case 'enrolStart': return out_(enrolStart_(auth_(req.token, true)));
       case 'enrolConfirm': return out_(enrolConfirm_(auth_(req.token, true), req));
       case 'changePassword': return out_(changePassword_(auth_(req.token), req));
-      case 'pull': return out_(delta_(pull_(auth_(req.token)), req.have));
+      case 'pull': { var pr = delta_(pull_(auth_(req.token), req.have), req.have); pr.ms = Date.now() - t0; return out_(pr); }
       case 'logo': auth_(req.token); return out_(logoData_());
-      case 'push': return out_(push_(auth_(req.token), req.ops || []));
+      case 'push': { var ps = push_(auth_(req.token), req.ops || []); if (ps && typeof ps === 'object') ps.ms = Date.now() - t0; return out_(ps); }
       case 'punch': return out_(punch_(auth_(req.token), req));
       case 'setPassword': return out_(setPassword_(auth_(req.token), req));
       case 'approveDevice': return out_(approveDevice_(auth_(req.token), req));
@@ -797,17 +808,24 @@ function delta_(res, have) {
   if (have && typeof have === 'object') Object.keys(res.db).forEach(function (c) { if (tok[c] && have[c] === tok[c]) delete res.db[c]; });
   return res;
 }
-function pull_(u) {
+function pull_(u, have) {
   var db = {};
-  var V = vers_(COLLECTIONS);
-  preload_(COLLECTIONS.map(function (c) { return c === 'audit' ? 'audit@1000' : c; }).filter(function (k) { return k !== 'audit@1000' || u.appRole === 'admin'; }));
+  var V = vers_(COLLECTIONS), deps = null;
+  PULL_TOK_ = null;
   if (u.appRole !== 'consultant' && u.appRole !== 'bank') {
-    var deps = seesAll_(u) && u.appRole !== 'viewer' ? ['users','hrConfig','hrProfiles'] : DEPS_;   // full views depend only on people and HR settings
+    deps = seesAll_(u) && u.appRole !== 'viewer' ? ['users','hrConfig','hrProfiles'] : DEPS_;   // full views depend only on people and HR settings
     var dep = sha_(deps.map(function (c) { return V[c]; }).join('.') + '|' + u.id + '|' + u.appRole + '|' + JSON.stringify(extras_(u)) + '|' + today_() + '|' + VERSION).slice(0, 10);
     PULL_TOK_ = {}; COLLECTIONS.forEach(function (c) { PULL_TOK_[c] = V[c] + '.' + dep; });
   }
+  // 30 Nov (3.9.2): a tab the browser already has (same token) is not read, copied from the cache or scoped at all;
+  // only what the scoping itself needs (the deps) is always read. Before, every pull copied the whole database
+  // (about 650 KB for an admin) out of the cache and parsed it, only for delta_ to throw most of it away.
+  var skip = {};
+  if (PULL_TOK_ && have && typeof have === 'object') COLLECTIONS.forEach(function (c) { if (have[c] && have[c] === PULL_TOK_[c] && deps.indexOf(c) < 0) skip[c] = 1; });
+  var adminAudit = u.appRole === 'admin' && !skip.audit;
+  preload_(COLLECTIONS.filter(function (c) { return !skip[c] && c !== 'audit'; }).concat(adminAudit ? ['audit@1000'] : []));
   // 12 Nov: the audit log is only shown to admins, and only its newest 1,000 rows
-  COLLECTIONS.forEach(function (c) { db[c] = c === 'audit' ? (u.appRole === 'admin' ? read_('audit', 1000) : []) : read_(c); });
+  COLLECTIONS.forEach(function (c) { db[c] = skip[c] ? [] : c === 'audit' ? (adminAudit ? read_('audit', 1000) : []) : read_(c); });
   db.users = db.users.map(function (x) { var y = strip_(x, ['pwSalt','pwHash','failed','lockedUntil','totpSecret','totpPending','totpLast']); y.hasPassword = !!x.pwHash; y.mfa = x.totpSecret ? 'Set' : 'Not set'; if (u.appRole !== 'admin') { delete y.devices; } return y; });
   hrScope_(db, u);   // 12 Nov: Accord People, for every role
   if (u.appRole === 'consultant') return { db: consultantView_(db, u), serverTime: now_(), user: publicUser_(u), version: VERSION };

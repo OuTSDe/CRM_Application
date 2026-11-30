@@ -88,7 +88,7 @@ export default function Layout() {
             </div>))}
         </nav>
         <div className="side-foot">
-          <span className={cx('sync', 's-' + sync.state)} title={sync.error || ''}><span className="sync-t">{backend ? (sync.state === 'error' ? 'Sync error' : sync.state === 'syncing' ? 'Syncing' : 'Synced') : 'This device only'}</span></span>
+          <span className={cx('sync', 's-' + sync.state)} title={sync.error || (sync.speed ? `Last check ${(sync.speed.rt / 1000).toFixed(1)} s${sync.speed.server != null ? ` (Google server ${(sync.speed.server / 1000).toFixed(1)} s, network and queue ${((sync.speed.rt - sync.speed.server) / 1000).toFixed(1)} s)` : ''} · ${sync.speed.sent} tabs changed${sync.speed.full ? ' · full refresh' : ''}` : '')}><span className="sync-t">{backend ? (sync.state === 'error' ? 'Sync error' : sync.state === 'syncing' ? 'Syncing' : 'Synced') : 'This device only'}</span></span>
           <button className="icon-btn" onClick={() => setMenu(false)} aria-label="Close menu" title="Close">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" /></svg>
           </button>

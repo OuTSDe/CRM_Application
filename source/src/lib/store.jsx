@@ -16,7 +16,7 @@ export const EXP_UNITS = 'accord.units.status'             // read by the Accord
 const Ctx = createContext(null)
 // The backend address is published with the site (accord.config.js), so every device connects to the same Drive database.
 // 4 Nov: the backend version this site needs (backend/Code.gs VERSION). An older one means Code.gs was not redeployed.
-export const NEEDS_BACKEND = '3.9.1'   // 30 Nov: the parkingWaive tick (Cyril). Before: '3.8.7'   // 12 Nov (h): new users get the next free number. Before: '3.8.4'   // 12 Nov: no duplicate users (dedupeUsers). Before: '3.8.0' for Accord People (HR collections, leave and KRA checks, knowledge base by grade)
+export const NEEDS_BACKEND = '3.9.2'   // 30 Nov (b): faster pulls. Before: '3.9.1'   // 30 Nov: the parkingWaive tick (Cyril). Before: '3.8.7'   // 12 Nov (h): new users get the next free number. Before: '3.8.4'   // 12 Nov: no duplicate users (dedupeUsers). Before: '3.8.0' for Accord People (HR collections, leave and KRA checks, knowledge base by grade)
 const verLess = (a, b) => { const x = String(a).match(/\d+/g)?.map(Number), y = String(b).split('.').map(Number); if (!x) return true; for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0) } return false }
 const SITE_BACKEND = (typeof window !== 'undefined' && window.ACCORD_CONFIG?.backendUrl) || ''
 const uid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
@@ -174,7 +174,9 @@ export function StoreProvider({ children }) {
     try {
       setSync((s) => ({ ...s, state: 'syncing' }))
       const full = pullCount.current++ % 20 === 0
+      const t0 = performance.now()   // 30 Nov: timings, shown on the Synced badge (hover)
       const j = await call({ action: 'pull', token: session.token, have: full ? null : pullTok.current })
+      const rt = Math.round(performance.now() - t0), sent = Object.keys(j.db || {}).length
       setServerVersion(j.version || 'older than 3.4.0')
       pullTok.current = j.tok ? (full ? { ...j.tok } : { ...pullTok.current, ...j.tok }) : {}
       setRaw((cur) => {
@@ -199,7 +201,7 @@ export function StoreProvider({ children }) {
         return changed ? next : cur
       })
       // 12 Nov: a pull that works no longer hides a push that keeps failing (the bar used to say Synced while changes waited)
-      setSync((s) => (queue.current.length && s.state === 'error' ? s : { state: 'synced', at: new Date().toISOString(), error: null }))
+      setSync((s) => (queue.current.length && s.state === 'error' ? s : { state: 'synced', at: new Date().toISOString(), error: null, speed: { rt, server: j.ms, sent, full: !!full } }))
     } catch (e) { setSync({ state: 'error', at: null, error: e.message }); if (/expired|signed in/i.test(e.message)) logout() }
     finally { pulling.current = false }
   }, [online, session, call]) // eslint-disable-line
