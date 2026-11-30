@@ -101,6 +101,8 @@ export const ACCESS = [
     // 12 Nov (g): the page and the right to add partners were one tick, so an advisor saw the page (by role) but could
     // not add a partner, and the greyed tick could not be changed. Adding and editing is now its own tick.
     { key: 'partnersEdit', label: 'Add and edit channel partners', mod: 'crm', roles: ['admin', 'senior'], writes: ['partners'] },
+    // 30 Nov: car parks at ₹0 on a cost sheet. Admins have it; Cyril is given it (backend 3.9.1); anyone else by this tick.
+    { key: 'parkingWaive', label: 'Waive car park charges on cost sheets (₹0)', mod: 'crm', roles: ['admin'], writes: [] },
     { key: 'clients', label: 'Client 360', mod: 'crm', roles: R('crm'), writes: [] },
     { key: 'interactions', label: 'Interaction log', mod: 'crm', roles: STAFF, writes: ['interactions'] },
     { key: 'payments', label: 'Payments', mod: 'crm', roles: R('crm'), writes: [] },

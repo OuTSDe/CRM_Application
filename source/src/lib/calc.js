@@ -122,22 +122,25 @@ export const cornerPlcFor = (unit, rateCard) => (isCorner(unit, rateCard) ? n(co
 
 // Cost sheet maths (rate card from Settings; floor rise from the configured start floor)
 // plcAmount: a lump-sum PLC typed on the cost sheet; left empty, the corner PLC for the residence applies.
-export function costSheet({ unit, rateCard, rate, discountPct = 0, plc = 0, plcAmount, terrace = 0, parking = 1, funding = 'Self', plans, roundTo = 0 }) {
+// 30 Nov: parkingWaived puts the car parks on the sheet at ₹0 (only people with the 'parkingWaive' tick can set it).
+// The floor-rise line carries calc: true so the client document shows only its amount; the working is on the build panel.
+export function costSheet({ unit, rateCard, rate, discountPct = 0, plc = 0, plcAmount, terrace = 0, parking = 1, parkingWaived = false, funding = 'Self', plans, roundTo = 0 }) {
   const area = n(unit?.area)
   const base = n(rate ?? rateCard.baseRate) * (1 - n(discountPct) / 100)
   const riseFloors = Math.max(0, n(unit?.floor) - n(rateCard.floorRiseStart))
   const riseRate = riseFloors * n(rateCard.floorRisePerFloor)
   const lines = [
     { label: 'Indicative saleable area and base rate', qty: area, rate: base, amount: area * base },
-    { label: `Floor rise (${riseFloors} floors above ${rateCard.floorRiseStart} × ₹${rateCard.floorRisePerFloor})`, qty: area, rate: riseRate, amount: area * riseRate },
+    { label: `Floor rise (${riseFloors} floors above ${rateCard.floorRiseStart} × ₹${rateCard.floorRisePerFloor})`, docLabel: 'Floor rise', calc: true, qty: area, rate: riseRate, amount: area * riseRate },
     ...(() => { const lump = plcAmount === '' || plcAmount === undefined || plcAmount === null ? cornerPlcFor(unit, rateCard) : n(plcAmount)
       const corner = isCorner(unit, rateCard)
       if (n(plc)) return [{ label: 'Preferential location charges (PLC)', qty: area, rate: n(plc), amount: area * n(plc) + lump }]
       return [{ label: `Preferential location charges (PLC)${lump && corner ? ', corner residence' : ''}`, qty: lump ? 1 : 0, rate: lump, amount: lump }] })(),
     { label: 'Private terrace area charge', qty: n(terrace || unit?.terrace), rate: n(rateCard.terraceRate), amount: n(terrace || unit?.terrace) * n(rateCard.terraceRate) },
     // 2 Nov: the car parks that come with the type, and additional ones at their own rate (Admin → rate card)
-    ...(() => { const ent = Math.min(n(parking), n(rateCard.parkingSlots?.[unit?.type] ?? 1)), extra = Math.max(0, n(parking) - ent), xr = n(rateCard.parkingExtraRate || rateCard.parkingRate)
-      return [{ label: 'Covered car parking', qty: ent, rate: n(rateCard.parkingRate), amount: ent * n(rateCard.parkingRate) }, { label: 'Additional car parking', qty: extra, rate: xr, amount: extra * xr }] })(),
+    ...(() => { const ent = Math.min(n(parking), n(rateCard.parkingSlots?.[unit?.type] ?? 1)), extra = Math.max(0, n(parking) - ent), xr = parkingWaived ? 0 : n(rateCard.parkingExtraRate || rateCard.parkingRate), pr = parkingWaived ? 0 : n(rateCard.parkingRate)
+      const w = parkingWaived ? ' (complimentary)' : ''
+      return [{ label: 'Covered car parking' + w, qty: ent, rate: pr, amount: ent * pr, show: parkingWaived && ent > 0 }, { label: 'Additional car parking' + w, qty: extra, rate: xr, amount: extra * xr, show: parkingWaived && extra > 0 }] })(),
   ]
   const av = lines.reduce((s, l) => s + l.amount, 0)
   const gstA = av * n(rateCard.gst)

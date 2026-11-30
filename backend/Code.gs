@@ -39,7 +39,8 @@
  *  - Records made in demo mode carry _test = Yes: they send no reminders and are listed for clean-up.
  */
 
-var VERSION = '3.9.0';   // 22 Nov: booking adjustments, ledger-only (furniture / barter) entries and receipts without an official payment mode removed. See ACCORD_CHANGES_2026-11-22_ADJUSTMENTS.md
+var VERSION = '3.9.1';   // 30 Nov: 'Waive car park charges' tick (cost sheets at ₹0 parking), given to Cyril. See ACCORD_CHANGES_2026-11-30_COSTSHEET.md
+// var VERSION = '3.9.0';   // 22 Nov: booking adjustments, ledger-only (furniture / barter) entries and receipts without an official payment mode removed. See ACCORD_CHANGES_2026-11-22_ADJUSTMENTS.md
 // var VERSION = '3.8.7';   // 12 Nov (h): a new user or partner whose number is already taken gets the next free one
 // var VERSION = '3.8.6';   // 12 Nov (g): follow-ups close when anyone logs contact; ticks for adding partners and project documents.
 // var VERSION = '3.8.5';   // 12 Nov (f): sign-in picks the account row that has the password when a username is duplicated
@@ -116,7 +117,7 @@ var MONEY_FIELDS = ['tc','receivedPerCollections','outstandingPerCollections','l
 var GRANTS = { leads: ['leads','leadInbox','interactions'], clients: [], interactions: ['interactions'], payments: [], documents: ['documents','files'], messages: ['messages'],
   issues: ['issues'], costSheet: ['costSheets'], inventory: [], viewings: ['viewings'], brochure: [], experience: [], time: [], tasks: [], team: [], performance: [],
   analyticsLeads: [], analyticsFinance: [], analyticsOverall: [], projects: ['projects','rooms','packages','boq'], residences: [], showcase: [], sourcing: ['trips','stops','quotes','samples'],
-  vendors: ['vendors'], partners: ['partners'], partnersEdit: ['partners'], projectDocs: ['files'], seeAll: [],
+  vendors: ['vendors'], partners: ['partners'], partnersEdit: ['partners'], parkingWaive: [], projectDocs: ['files'], seeAll: [],
   hrSelf: [], kb: [], hrDesk: ['hrProfiles','hrConfig','holidays','assets','leaves','kras','hrTickets'], hrComp: ['hrComp'], kbEdit: ['kbDocs'], money: [], recordPayments: ['payments','demandCalls','demandLetters'], construction: ['clpStages'], templates: ['templates'], assign: [] };
 function extras_(u) { var x = u.extraAccess; if (typeof x === 'string') { try { x = JSON.parse(x); } catch (e) { x = x.split(/[,\s]+/); } } return (x || []).filter(function (k) { return GRANTS.hasOwnProperty(k); }); }
 var seesMoney_ = function (u) { var x = extras_(u); return ['admin','senior','finance','consultant','bank'].indexOf(u.appRole) >= 0 || x.indexOf('money') >= 0 || x.indexOf('recordPayments') >= 0; };
@@ -195,6 +196,22 @@ function clean390_(ss) {
   if (sh) log.kb = sh.createTextFinder(KB_OLD_390_).matchCase(true).replaceAllWith(KB_NEW_390_);
   return log;
 }
+// 30 Nov (3.9.1): Cyril may put car parks at ₹0 on a cost sheet. Once, on every row with his username.
+function migrate391_() {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('migrated391') === 'yes') return;
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(10000)) return;
+  try {
+    if (props.getProperty('migrated391') === 'yes') return;
+    var sys = { name: 'Accord 3.9.1' };
+    read_('users').filter(function (v) { return String(v.username || '').toLowerCase() === 'cyril'; }).forEach(function (x) {
+      var cur = extras_(x); if (cur.indexOf('parkingWaive') >= 0) return;
+      x.extraAccess = cur.concat(['parkingWaive']); upsert_('users', x); audit_(sys, 'users', x.id, 'extra access: parkingWaive');
+    });
+    flushAudit_();
+    props.setProperty('migrated391', 'yes');
+  } finally { lock.releaseLock(); }
+}
 function migrate390_() {
   var props = PropertiesService.getScriptProperties();
   if (props.getProperty('migrated390') === 'yes') return;
@@ -233,7 +250,7 @@ function doGet() { return out_({ ok: true, app: 'Accord', version: VERSION, hint
 function doPost(e) {
   try {
     var req = JSON.parse(e.postData.contents);
-    migrate36_(); migrate386_(); migrate390_();
+    migrate36_(); migrate386_(); migrate390_(); migrate391_();
     switch (req.action) {
       case 'ping': return out_({ ok: true, version: VERSION, sheet: SpreadsheetApp.getActive().getName(), users: read_('users').length, folder: DATA_PATH, folderUrl: root_().getUrl(), serverTime: now_() });
       case 'login': return out_(login_(req));

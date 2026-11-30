@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams, Link } from 'react-router-dom'
 import { useStore } from '../../lib/store.jsx'
 import { useCrm, costSheet, BOOKED, cornerPlcFor } from '../../lib/calc.js'
-import { canWrite, isAdmin } from '../../lib/perms.js'
+import { canWrite, isAdmin, hasAccess } from '../../lib/perms.js'
 import { Page, Card, Button, Badge, Field, Select, Input, Textarea, Seg, Modal, DraftNote } from '../../components/ui.jsx'
 import { useDraft } from '../../lib/drafts.js'
 import { useFitPages } from '../../lib/fitPages.js'
@@ -49,7 +49,8 @@ export default function CostSheet() {
   const autoPlc = cornerPlcFor(unit, rc)
   const plcTyped = v.plcAmount === '' || v.plcAmount === undefined || v.plcAmount === null ? '' : n(v.plcAmount)
   const plcAmount = plcTyped !== '' && !canRound && plcTyped < autoPlc ? autoPlc : plcTyped
-  const cs = useMemo(() => unit && costSheet({ unit, rateCard: rc, rate, plc: v.plc, plcAmount, parking: v.parking, funding: v.funding === 'Bank loan' ? 'Bank loan' : 'Self', plans: settings.plans, roundTo: v.roundTo }), [unit, rc, rate, v.plc, plcAmount, v.parking, v.funding, settings.plans, v.roundTo])
+  const canWaivePark = hasAccess(user, 'parkingWaive')   // 30 Nov: Cyril and admins
+  const cs = useMemo(() => unit && costSheet({ unit, rateCard: rc, rate, plc: v.plc, plcAmount, parking: v.parking, parkingWaived: !!v.parkingWaived, funding: v.funding === 'Bank loan' ? 'Bank loan' : 'Self', plans: settings.plans, roundTo: v.roundTo }), [unit, rc, rate, v.plc, plcAmount, v.parking, v.parkingWaived, v.funding, settings.plans, v.roundTo])
   // 8 Nov: the car parks this residence would be allotted if booked now (indicative)
   const park = useMemo(() => unit ? proposeForUnit({ parking: db.parking, clients: crm.clients, units: crm.units, settings, unit: unit.unit, count: n(v.parking) }) : { slots: [] }, [unit, db.parking, crm.clients, crm.units, settings, v.parking])
   const rep0 = db.users.find((x) => x.name === (lead?.owner || v.preparedBy || user.name)) || user
@@ -60,7 +61,7 @@ export default function CostSheet() {
     if (!lead) return notify('Pick the lead or client this cost sheet is for. Add a new lead first if they are not in Accord yet.', 'bad')
     const gap = [!lead.name && 'name', !lead.phone && 'mobile', !lead.email && !String(v.leadId).startsWith('YSC-C') && 'e-mail'].filter(Boolean)
     if (gap.length) return notify(`${lead.name || 'This lead'} has no ${gap.join(', ')}. Add it to the lead first, then save the cost sheet.`, 'bad')
-    const rec = { ...v, proposedParking: park.slots.map((p) => p.id), id: v.id || nextId('costSheets', 'CS-', 4), date: v.date || today(), validTill: v.validTill || addDays(today(), n(rc.validityDays) || 15), rate, effDisc: Number(effDisc.toFixed(2)), total: Math.round(cs.total), av: Math.round(cs.av), plcAmount: plcAmount === '' ? '' : plcAmount, plcTotal: Math.round(cs.lines.find((l) => /^Preferential/.test(l.label))?.amount || 0),
+    const rec = { ...v, proposedParking: park.slots.map((p) => p.id), id: v.id || nextId('costSheets', 'CS-', 4), date: v.date || today(), validTill: v.validTill || addDays(today(), n(rc.validityDays) || 15), rate, effDisc: Number(effDisc.toFixed(2)), total: Math.round(cs.total), av: Math.round(cs.av), plcAmount: plcAmount === '' ? '' : plcAmount, plcTotal: Math.round(cs.lines.find((l) => /^Preferential/.test(l.label))?.amount || 0), parkingWaived: !!v.parkingWaived,
       name: lead?.name || v.name || '', owner: lead?.owner || user.name, preparedBy: v.preparedBy || user.name, status: needsApproval && !['Approved', 'Converted'].includes(status) ? 'Pending approval' : status === 'Draft' ? 'Ready' : status, ...patch }
     const r = upsert('costSheets', rec, { action: patch.status ? patch.status.toLowerCase() : 'saved' })
     if (r) cdraft.clear()
@@ -97,6 +98,8 @@ export default function CostSheet() {
               <Field label="Preferential location charges (₹)" hint={unit ? (autoPlc ? `Corner residence: ${inr(autoPlc)} added automatically.${canRound ? ' Type another amount to change it, 0 to remove it.' : ' You can add more; only an admin or senior sales can lower it.'}` : 'Not a corner residence. Type an amount to add a PLC.') : ''}><Input type="number" min={0} value={v.plcAmount ?? ''} disabled={locked || !unit} placeholder={String(autoPlc)} onChange={(e) => set('plcAmount', e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))} /></Field>
               <Field label="Car parks" hint={unit ? `${parkDefault} with a ${unit.type}, up to ${parkMax - parkDefault} more${isAdmin(user) ? '' : ' (an admin can promise more)'}` : ''}><Input type="number" min={0} max={parkMax} value={v.parking} disabled={locked} onChange={(e) => set('parking', Math.max(0, Math.min(parkMax, Number(e.target.value))))} /></Field>
             </div>
+            {unit && (canWaivePark || v.parkingWaived) && <label className="small" style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10 }}><input type="checkbox" checked={!!v.parkingWaived} disabled={locked || !canWaivePark} onChange={(e) => set('parkingWaived', e.target.checked)} /> Car park charges waived: the car parks go on this sheet at ₹0{!canWaivePark && ' (set by Cyril or an admin)'}</label>}
+            {unit && cs && (() => { const fr = cs.lines.find((l) => l.calc); return <p className="small muted" style={{ margin: '10px 0 0' }}>Floor rise working (not shown on the client's cost sheet): {cs.riseFloors} floors above the {rc.floorRiseStart}th × ₹{n(rc.floorRisePerFloor).toLocaleString('en-IN')} = ₹{n(cs.riseRate).toLocaleString('en-IN')}/sft × {n(cs.area).toLocaleString('en-IN')} sft = <b>{inr(fr?.amount || 0)}</b></p> })()}
             <p className="small" style={{ margin: '10px 0 0' }}>Effective founding privilege: <b>{effDisc.toFixed(2)}%</b> {needsApproval ? <Badge tone="warn">Needs approval (above {rc.approvalAbove}%)</Badge> : <Badge tone="good">Within limit</Badge>}</p>
           </Card>
           {unit && <Card title="Car parking we will allot" actions={<span className="small muted">{park.note}</span>}>
@@ -211,7 +214,7 @@ function SheetView({ cs, v, unit, settings, doc, park, stages, rep, parking }) {
     {particulars}
     <div className="sec">Part A · Dimensions and rate</div>
     <table><thead><tr><th>Particulars</th><th className="right">Qty / area</th><th className="right">Rate</th><th className="right">Amount (₹)</th></tr></thead>
-      <tbody>{cs.lines.filter((l) => l.amount).map((l) => <tr key={l.label}><td>{l.label}</td><td className="right">{n(l.qty).toLocaleString('en-IN')}</td><td className="right">{inr(l.rate)}</td><td className="right">{inr(l.amount)}</td></tr>)}
+      <tbody>{cs.lines.filter((l) => l.amount || l.show).map((l) => <tr key={l.label}><td>{l.calc ? l.docLabel : l.label}</td><td className="right">{l.calc ? '' : n(l.qty).toLocaleString('en-IN')}</td><td className="right">{l.calc ? '' : inr(l.rate)}</td><td className="right">{inr(l.amount)}</td></tr>)}
         <tr><td colSpan={3}><b>Total agreement value</b></td><td className="right"><b>{inr(cs.av)}</b></td></tr>
         <tr><td colSpan={3}>GST @ {gst}% on agreement value</td><td className="right">{inr(cs.gstA)}</td></tr>
         <tr className="total"><td colSpan={3}>Total cost of agreement (Part A)</td><td className="right">{inr(cs.partA)}</td></tr></tbody></table>
