@@ -813,3 +813,14 @@ tr.on td { background: var(--accent-soft) }
 .kb-note { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 8px 12px; margin: 0 0 12px } .kb-note p { margin: 0 }
 .kb-table { margin-bottom: 12px } .kb-table td, .kb-table th { vertical-align: top; font-size: 13px }
 @media print { .kb-layout aside, .kb-tools { display: none } .kb-layout { display: block } }
+
+/* 1 Dec: Analytics filters (multi-pick drop-downs) */
+.mpick { position: relative }
+.mpick > summary { list-style: none; cursor: pointer; border: 1px solid var(--line-3); border-radius: 99px; padding: 0 14px; min-height: 36px; display: inline-flex; align-items: center; font-size: 13px; color: var(--fg2); white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis }
+.mpick > summary::-webkit-details-marker { display: none }
+.mpick > summary::after { content: '▾'; margin-left: 6px; font-size: 11px; opacity: .7 }
+.mpick > summary.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-2) }
+.mpick-pop { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; min-width: 240px; max-width: 320px; background: var(--bg3); border: 1px solid var(--line-3); border-radius: 10px; padding: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.25) }
+.mpick-list { max-height: 280px; overflow: auto; display: grid; gap: 2px }
+.mpick-row { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: center; padding: 4px 6px; border-radius: 6px; font-size: 13px; cursor: pointer }
+.mpick-row:hover { background: var(--soft, rgba(0,0,0,.05)) }

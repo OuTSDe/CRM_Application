@@ -18,6 +18,13 @@ import { useBookingChanges, CancellationCard } from './BookingChanges.jsx'
 import { d, inr, pct, lakh, waLink, TITLES, CITIES, fullName, salute, n, nextWhen } from '../../lib/format.js'
 
 // Mirrors the Client Master tab: BOOKING · 1 BASIC INFORMATION · 2 BACKGROUND · 6 TEAM · UNIT & DEAL (3, 4 and 5 are worked out from the logs).
+// 1 Dec: rounded figures (1.11 Cr) open to the exact amount (₹1,10,69,860) on a click; click again to round
+function Exact({ v }) {
+  const [full, setFull] = useState(false)
+  return <span role="button" tabIndex={0} title={full ? 'Click to round' : `${inr(v)}. Click to see the exact amount`} style={{ cursor: 'pointer', borderBottom: '1px dotted currentColor' }}
+    onClick={(e) => { e.stopPropagation(); setFull((x) => !x) }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setFull((x) => !x) } }}>{full ? inr(v) : lakh(v)}</span>
+}
+
 export const CLIENT_FIELDS = (team, { money = true, assign = true } = {}) => [
   { section: 'Booking', n: '0' },
   { k: 'bookingId', l: 'Booking ID', auto: true }, { k: 'clientId', l: 'Client ID', auto: true }, { k: 'unit', l: 'Unit No.', t: 'number', ro: !assign },
@@ -71,7 +78,7 @@ export function Clients() {
     { key: 'unit', label: 'Flat', render: (c) => <span className="mono">{c.unit}</span> },
     { key: 'name', label: 'Client', render: (c) => <div><b>{fullName(c)}</b><div className="small muted">{c.clientId} · {c.config} · {c.area} sft</div></div> },
     { key: 'status', label: 'Status', render: (c) => <Badge>{c.status}</Badge> },
-    ...(money ? [{ key: 'tc', label: 'Consideration', align: 'right', render: (c) => lakh(c.tc) },
+    ...(money ? [{ key: 'tc', label: 'Consideration', align: 'right', render: (c) => <span title={inr(c.tc)}>{lakh(c.tc)}</span> },
       { key: 'pct', label: 'Paid', render: (c) => <div style={{ minWidth: 90 }}><div className="small">{pct(c.pct)}</div><Bar value={c.pct} tone="good" /></div> },
       { key: 'outstanding', label: 'Outstanding', align: 'right', render: (c) => c.outstanding > 0 ? <span style={{ color: 'var(--bad)' }}>{inr(c.outstanding)}</span> : <Badge tone="good">Paid up</Badge> }]
       : [{ key: 'payState', label: 'Payment', render: (c) => <Badge>{c.payState}</Badge> }, { key: 'lastPaymentDate', label: 'Last payment', render: (c) => d(c.lastPaymentDate) }]),
@@ -151,10 +158,10 @@ function Client360Body({ c, edit, setEdit, editSlot, log, setLog, pay, setPay })
         <span className={'health ' + c.health}>{c.health}</span>
       </div>
       {money ? <Grid cols={5}>
-        <Stat label="Consideration" value={lakh(c.tc)} />
-        <Stat label="Received" value={lakh(c.received)} sub={pct(c.pct) + ' of consideration'} tone="good" />
-        <Stat label="Demanded to date" value={lakh(c.demand)} sub={pct(crm.billedPct) + ' + GST'} />
-        <Stat label="Outstanding" value={c.outstanding > 0 ? lakh(c.outstanding) : 'Paid up'} sub={c.age + (c.due ? ' · due ' + d(c.due) : '')} tone={c.outstanding > 0 ? 'bad' : 'good'} />
+        <Stat label="Consideration" value={<Exact v={c.tc} />} />
+        <Stat label="Received" value={<Exact v={c.received} />} sub={pct(c.pct) + ' of consideration'} tone="good" />
+        <Stat label="Demanded to date" value={<Exact v={c.demand} />} sub={pct(crm.billedPct) + ' + GST'} />
+        <Stat label="Outstanding" value={c.outstanding > 0 ? <Exact v={c.outstanding} /> : 'Paid up'} sub={c.age + (c.due ? ' · due ' + d(c.due) : '')} tone={c.outstanding > 0 ? 'bad' : 'good'} />
         <Stat label="Last contact" value={c.contact.days === null ? 'Never' : c.contact.days <= 0 ? 'Today' : c.contact.days + ' d ago'} sub={c.contact.next ? 'Next ' + d(c.contact.next.nextDate) : 'No follow-up set'} tone={c.contact.days === null || c.contact.days > 30 ? 'bad' : 'teal'} />
       </Grid> : <Grid cols={4}>
         <Stat label="Payment" value={c.payState || '–'} sub="Status only; amounts stay with finance" tone={/Overdue/.test(c.payState) ? 'bad' : c.payState === 'Paid up' ? 'good' : 'warn'} />
