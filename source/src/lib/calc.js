@@ -25,9 +25,12 @@ export function deriveCrm(db) {
     const u = p.unit; if (!u) return
     ;(payByUnit[u] = payByUnit[u] || []).push(p)
     if (p.counted === 'Yes') recvByUnit[u] = (recvByUnit[u] || 0) + n(p.amount)
-    tdsByUnit[u] = (tdsByUnit[u] || 0) + n(p.tds)
+    if (p.transferCancelled !== 'Yes') tdsByUnit[u] = (tdsByUnit[u] || 0) + n(p.tds)   // 3 Dec: TDS moves with a re-issued receipt
   })
   Object.values(payByUnit).forEach((l) => l.sort((a, b) => String(a.date).localeCompare(String(b.date))))
+  // 3 Dec: a receipt tied to a booking ID (re-issued or cancelled on a transfer) shows only on that booking, so a residence
+  // booked again later does not list the previous booking's cancelled receipts
+  const payOf = (c) => (payByUnit[c.unit] || []).filter((p) => !p.bookingId || !c.bookingId || p.bookingId === c.bookingId)
   const ints = {}
   db.interactions.forEach((i) => { if (i.recordId) (ints[i.recordId] = ints[i.recordId] || []).push(i) })
   Object.values(ints).forEach((l) => l.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.time || '').localeCompare(String(a.time || ''))))
@@ -58,7 +61,7 @@ export function deriveCrm(db) {
     const received = recvByUnit[c.unit] || 0
     const tc = n(c.tc), basis = tc
     const billed = NON_BILLED.includes(c.status) ? 0 : billedPct
-    const schedule = clientSchedule(c, { rules, gst, clpStages, letters: rawLetters, calls: cum, payments: payByUnit[c.unit] || [] })
+    const schedule = clientSchedule(c, { rules, gst, clpStages, letters: rawLetters, calls: cum, payments: payOf(c) })
     const sched = scheduleSummary(schedule)
     const legacyDemand = basis * billed * (1 + gst)
     const demand = perClient ? (NON_BILLED.includes(c.status) ? 0 : sched.demanded) : legacyDemand
@@ -97,7 +100,7 @@ export function deriveCrm(db) {
     if (ct.days === null) amber.push('No contact logged yet')
     const health = red.length ? 'Red' : amber.length ? 'Amber' : 'Green'
     return { ...c, u, config: u.type, floor: u.floor, band: u.band, area: u.area, received, basis, demand, outstanding, schedule, sched, legacyDemand, firstUnpaid, due, overdue, age, dueInferred, pct,
-      contact: ct, docPct, docsDone: done, docsApplicable: applicable.length, profilePct, reraFlag, red, amber, health, payments: payByUnit[c.unit] || [],
+      contact: ct, docPct, docsDone: done, docsApplicable: applicable.length, profilePct, reraFlag, red, amber, health, payments: payOf(c),
       tds: tdsByUnit[c.unit] || 0, issues: openIssues[c.unit] || 0, variance: c.receivedPerCollections !== undefined ? received - n(c.receivedPerCollections) : null }
   })
   const byUnit = {}; clients.forEach((c) => (byUnit[c.unit] = c))

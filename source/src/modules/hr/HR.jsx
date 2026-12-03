@@ -10,7 +10,7 @@ import {
   hrConfigOf, POSITIONS, POSITION, SUGGEST, gradeRank, staffOf, HR_DESK_OPTS, autoHrStaff, companyOf, reportsOf, isHr, profileOf, gradeOf, positionOf, kbVisible,
   leaveDays, balance, kraTemplate, needsAck, RATING, weighted, band, KRA_STATUS, autoKpi, CYCLE_RANGE, TICKET_CATS, ASSET_TYPES, SELF_FIELDS, ymd,
 } from '../../lib/hr.js'
-import { KB_DOCS } from '../../seed/kb.js'
+import { KB_DOCS, KB_OLD_MOVE } from '../../seed/kb.js'
 import { HOLIDAYS_START } from '../../seed/hrStart.js'
 
 const uid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)
@@ -350,6 +350,17 @@ export function HrDesk() {
     if (!(db.kbDocs || []).length) KB_DOCS.forEach((x) => { upsert('kbDocs', x, { silent: true }); n++ })
     notify(`${n} starting records added`)
   }
+  // 3 Dec: documents added to Accord after the knowledge base was first loaded (booking-change protocol, RERA procedures).
+  // Only documents whose ID is not in the sheet are added; KB-006 is refreshed only if HR never edited its moving paragraph.
+  const kbIds = new Set((db.kbDocs || []).map((x) => x.id))
+  const newDocs = (db.kbDocs || []).length ? KB_DOCS.filter((x) => !kbIds.has(x.id)) : []
+  const k6 = (db.kbDocs || []).find((x) => x.id === 'KB-006'), k6New = KB_DOCS.find((x) => x.id === 'KB-006')
+  const k6Stale = !!(k6 && k6New && String(k6.body || '').includes(KB_OLD_MOVE))
+  const addNewDocs = () => {
+    newDocs.forEach((x) => upsert('kbDocs', x, { silent: true }))
+    if (k6Stale) upsert('kbDocs', { ...k6, body: String(k6.body).replace(KB_OLD_MOVE, k6New.body.slice(k6New.body.indexOf('## Moving to another residence'), k6New.body.indexOf('## Transfer to a third party'))).replace(/\n{3,}/g, '\n\n'), related: Array.from(new Set([...(k6.related || []), 'KB-007', 'KB-008'])) }, { silent: true })
+    notify(`${newDocs.length} document(s) added${k6Stale ? ', Cancellation, transfer and refund updated' : ''}. They start In review.`)
+  }
   const makeProfiles = () => { noProfile.forEach(({ u }) => { const pos = SUGGEST[u.name] || 'other'
     upsert('hrProfiles', { id: 'HP-' + u.id, userId: u.id, name: u.name, position: pos, grade: POSITION[pos].grade, department: u.department || POSITION[pos].dept, status: 'Active', toConfirm: 'Yes' }, { silent: true }) })
     notify(`${noProfile.length} profiles made from the suggestions. Confirm each one.`) }
@@ -366,6 +377,8 @@ export function HrDesk() {
     </Modal>}
     {empty && <Card tone="warn" title="Starting HR content is not in the shared sheet yet" actions={<Button variant="primary" onClick={loadStart}>Load starting content</Button>}>
       <p className="small">Adds the HR settings (grades, leave policy, checklists), the national holidays and the {KB_DOCS.length} knowledge-base documents drafted from the Sales and Post-Sales SOP. Everything stays editable; documents start "In review" until approved.</p></Card>}
+    {(newDocs.length > 0 || k6Stale) && <Card tone="info" title={`${newDocs.length} new knowledge-base document${newDocs.length === 1 ? '' : 's'} ready to add`} actions={<Button variant="primary" onClick={addNewDocs}>Add to the knowledge base</Button>}>
+      <p className="small">{newDocs.map((x) => `${x.code} ${x.title}`).join(' · ')}{k6Stale ? `${newDocs.length ? ' · ' : ''}update YSC-SALES-04 (moving to another residence now re-issues receipts)` : ''}. Documents you already have are not changed. New ones start "In review" until approved.</p></Card>}
     {noProfile.length > 0 && <Card tone="info" title={`${noProfile.length} people have no HR profile`} actions={<Button onClick={makeProfiles}>Make profiles from suggestions</Button>}>
       <p className="small">{noProfile.map(({ u }) => `${u.name} → ${positionLabel(SUGGEST[u.name] || 'other')}`).join(' · ')}</p></Card>}
     <Grid cols={4}>

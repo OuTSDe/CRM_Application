@@ -147,11 +147,12 @@ function ReceiptDoc({ p, crm }) {
   return (
       <div className="doc">
         <DocHeader title="PAYMENT RECEIPT" sub={`${p.receiptNo || p.id} · ${d(p.date)}`} />
-        {Number(p.rev) > 0 && <p className="revised">Revised · rev {p.rev} · {d(String(p.lastEditedAt || '').slice(0, 10))}</p>}
+        {p.transferCancelled === 'Yes' ? <p className="revised">CANCELLED on {d(p.cancelledOn)}: the booking moved to residence {p.reissuedAsUnit}. Re-issued as receipt {p.reissuedAs}.</p>
+          : Number(p.rev) > 0 && <p className="revised">Revised · rev {p.rev} · {d(String(p.lastEditedAt || '').slice(0, 10))}</p>}
         <table><tbody>
           <tr><th style={{ width: '25%' }}>Receipt no.</th><td><b>{p.receiptNo}</b></td><th style={{ width: '20%' }}>Date</th><td>{d(p.date)}</td></tr>
           <tr><th>Received from</th><td colSpan={3}><b>{p.payer}</b>{c?.coapp ? ' & ' + c.coapp : ''}</td></tr>
-          <tr><th>Client ID</th><td>{c?.clientId || '–'}</td><th>Booking ID</th><td>{c?.bookingId || '–'}</td></tr>
+          <tr><th>Client ID</th><td>{c?.clientId || '–'}</td><th>Booking ID</th><td>{p.bookingId || c?.bookingId || '–'}</td></tr>
           <tr><th>Residence</th><td>{p.unit}{u ? ` · ${u.type} · floor ${u.floor}` : ''}</td><th>Saleable area</th><td>{u ? u.area + ' sft' : '–'}</td></tr>
           <tr><th>Total consideration</th><td colSpan={3}>{inr(p.tcOnReceipt || c?.tc)}</td></tr>
         </tbody></table>
@@ -164,6 +165,7 @@ function ReceiptDoc({ p, crm }) {
         {(() => { const L = crm.letters.find((x) => x.id === p.demandLetter); const st = letterStatus(p, L, db.payments); if (!L || !st) return null
           return <div className="part-pay"><b>{st.full ? 'Against' : 'Part payment against'} demand letter {L.id}</b> dated {d(L.date)} ({L.stage || L.callId}) for {inr(L.amount)}.
             {st.full ? ` With this receipt the letter is paid in full${st.of > 1 ? ` (${st.part} of ${st.of} receipts)` : ''}.` : ` This is part payment ${st.part}${st.of > 1 ? ' of ' + st.of + ' so far' : ''}; received against the letter so far ${inr(st.now)}, balance due ${inr(st.balance)}.`}</div> })()}
+        {p.reissuedFrom && <p className="small">Re-issued on {d(p.reissuedOn)} against receipt {p.reissuedFrom} of residence {p.reissuedFromUnit} (booking {p.reissuedFromBooking}), which was cancelled when the booking moved to residence {p.unit}. The amount was received on {d(p.date)}.</p>}
         {p.thirdParty && <p className="small">Paid on behalf of the allottee by {p.thirdParty}; third-party payment declaration on file.</p>}
         <div className="sec">Notes</div>
         <ol>{(settings.receiptNotes || []).map((x, i) => <li key={i}>{x}</li>)}</ol>

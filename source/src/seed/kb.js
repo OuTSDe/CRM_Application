@@ -239,10 +239,219 @@ Interest is charged only as the Agreement for Sale provides, at the rate the Kar
 > If we cannot give possession by the agreed date or our registration is revoked, RERA section 18 lets the customer withdraw with a full refund plus interest at the prescribed rate, with no deduction. Tick "Developer at fault" so Accord does not apply a deduction.
 
 ## Moving to another residence
-Use **Move to another residence**: the old booking closes as Transferred, payments move with the client, a fresh cost sheet is made for the new residence, and the old car parks are freed.
+Use **Move to another residence**. The old booking closes as Transferred and a new booking ID opens on the new residence. Every receipt on the old residence is shown as cancelled there and re-issued on the new one with the same amount, its original date and a new receipt number. A fresh cost sheet is made for the new residence and the old car parks are freed. The full protocol, team by team, is YSC-PS-03.
 
 ## Transfer to a third party (resale before possession)
-Needs the MD's approval, a no-dues statement, Legal's tripartite paperwork (and the lender's consent for loan cases), and fresh KYC for the new buyer. Charges, if any, as per the agreement.`, related: ['KB-005', 'KB-010'] }),
+Needs the MD's approval, a no-dues statement, Legal's tripartite paperwork (and the lender's consent for loan cases), and fresh KYC for the new buyer. Charges, if any, as per the agreement. The full protocol is YSC-PS-04.`, related: ['KB-005', 'KB-010', 'KB-007', 'KB-008'] }),
+
+  // ─────────────────────────────── 3 Dec 2026: booking-change protocols and RERA procedures
+  D({ id: 'KB-007', code: 'YSC-PS-03', category: 'sop', title: 'Booking change: moving a client to another residence', owner: 'Cyril', ack: true,
+    audience: { minGrade: 'G1', positions: SALES_LEGAL_FIN, teams: [], roles: [] },
+    summary: 'What Sales, Accounts, Post-sales, Legal and Admin each do when a client moves from one residence to another (for example 2802 to 3005), what Accord does on its own, and the checklist that closes the change.',
+    body: `> Applies when the same client moves to a different residence in Yamuna Sky City (upgrade, downgrade, floor or view change). A sale of the booking to someone else is YSC-PS-04. Where this and the executed Agreement for Sale differ, the agreement prevails.
+
+## What Accord does when you press Move to another residence
+| Step | Result |
+|---|---|
+| Old booking | Closed as **Transferred**. It stays in Client 360 with its history |
+| New booking | A **new booking ID** on the new residence, with the same client, KYC, co-applicant, advisor and remarks |
+| Receipts | Every receipt on the old residence is marked **Cancelled** there (not counted) and **re-issued** on the new residence: the same amount, TDS, mode and instrument, **dated the day the money was originally received**, a new receipt number and the new booking ID |
+| Audit | Each cancelled and re-issued receipt is listed in Payments › Payment changes, and a note goes on the client's timeline |
+| Car parks | The old residence's slots are freed. Plan the new ones in Building and parking |
+| Documents | The client's document checklist moves to the new booking ID |
+
+## Who does what
+### Sales (advisor and Sales Head)
+1. Get the request **in writing** from all applicants (e-mail or signed letter) with the reason. Attach it in Client 360 › Documents.
+2. Check the new residence is free in Inventory, and hold it only after the Sales Head approves.
+3. Make the **new cost sheet** for the new residence (rate card of the day unless the MD approves otherwise). Explain the difference in price, floor rise, PLC, car parks and GST.
+4. Sales Head approves. An MD approval is needed for any change in the price per sft or discount (FIN-02).
+5. Press **Move to another residence** in Client 360 only after steps 1 to 4.
+
+### Accounts
+1. Same day: check the re-issued receipts against the bank statement. Amounts, dates and instrument details must match the originals.
+2. Send the client the **new receipts** (with the new booking ID) and a short covering letter listing old and new receipt numbers. Collect the old receipts back, or keep a signed note that they are cancelled.
+3. Work out the **difference**: if the new consideration is higher, issue a demand letter for the balance as per the new schedule; if lower, record the excess as an advance against the next stage or refund it as the client chooses in writing.
+4. Re-check **TDS** (Form 26QB is filed against the property): if the residence or consideration changes, tell the client whether a correction is needed.
+5. Re-check **GST**: invoices already raised on the old residence need credit notes and fresh invoices on the new one. Confirm with the auditor.
+6. Lender cases: inform the bank in writing; the sanction and tripartite agreement must be revised before the next disbursement.
+
+### Post-sales coordinator
+1. Update the payment schedule and demand calendar for the new residence.
+2. Collect any document that names the residence: allotment letter, booking form, NOCs.
+3. Update the welcome kit, parking allotment and any interiors or Accord Design project linked to the old residence.
+
+### Legal (Kanchana)
+1. If the **Agreement for Sale** is not yet registered: prepare it on the new residence.
+2. If it **is registered**: prepare a cancellation deed for the old residence and a fresh agreement for the new one (or a registered supplementary agreement, as Legal advises). Stamp duty and registration charges as per the agreement; confirm who bears them.
+3. Issue a fresh **allotment letter** with the new booking ID. Withdraw the old one.
+4. Lender cases: tripartite agreement and NOC from the bank for the change.
+
+### Admin
+1. Update the quarterly RERA sales data (old residence back to unsold, new residence sold).
+2. Archive the old physical file inside the new one, marked "Transferred".
+
+## Timelines
+| Step | By |
+|---|---|
+| Written request to approval | 3 working days |
+| Move in Accord, new receipts sent | Same day as approval |
+| New cost sheet and demand or refund note | 2 working days |
+| Fresh allotment letter | 5 working days |
+| Agreement work (if registered) | As Legal schedules, before the next demand |
+
+## Checklist
+[ ] Written request from all applicants on file
+[ ] New cost sheet approved
+[ ] Moved in Accord; new booking ID noted
+[ ] Re-issued receipts checked against the bank and sent; old receipts collected or cancellation noted
+[ ] Difference demanded or refunded in writing
+[ ] TDS and GST reviewed
+[ ] Lender informed and consent received (loan cases)
+[ ] New allotment letter issued; agreement updated
+[ ] Car parks re-planned
+[ ] RERA sales data updated`, related: ['KB-006', 'KB-005', 'KB-004', 'KB-016'] }),
+
+  D({ id: 'KB-008', code: 'YSC-PS-04', category: 'sop', title: 'Name change, co-applicant change and transfer to a third party', owner: 'Cyril',
+    audience: { minGrade: 'G2', positions: SALES_LEGAL_FIN, teams: [], roles: [] },
+    summary: 'How we add or remove a co-applicant, correct a name, or transfer a booking to a new buyer before possession, and who approves each.',
+    body: `> All of these change who owns the booking. Never do them on a phone call: everything is in writing, signed by every existing applicant.
+
+## Correcting a spelling or adding a middle name
+1. Written request and a proof (PAN or Aadhaar) for the correct name.
+2. Post-sales edits Client 360 and re-issues the allotment letter. Accounts re-issues receipts only if the client asks.
+
+## Adding or removing a co-applicant (family members)
+1. Written request signed by all current applicants and the new one.
+2. KYC for the new co-applicant: PAN and Aadhaar (store only the last 4 digits of Aadhaar in Accord), photo, address proof.
+3. Legal checks whether the registered agreement needs a supplementary deed; stamp duty as applicable.
+4. Lender cases: the bank's consent first.
+5. Post-sales updates Client 360 and issues a fresh allotment letter.
+
+## Transfer (assignment) to a new buyer before possession
+| Step | Owner |
+|---|---|
+| Written request from all applicants and the new buyer | Sales |
+| No-dues statement: every demand paid to date | Accounts |
+| MD approval; transfer charges as per the agreement | MD |
+| Fresh KYC of the new buyer; channel partner and source recorded | Sales |
+| Lender: closure or consent letter for the existing loan | Accounts and Legal |
+| Tripartite deed (seller, buyer, Yamuna Sky City) and registration | Legal |
+| New booking in Accord in the buyer's name; old booking closed as Transferred | Post-sales |
+| Receipts: the seller's receipts are cancelled and re-issued in the buyer's name only after the deed is registered | Accounts |
+
+> TDS, capital gains and any money between seller and buyer are their own matter. We do not collect or pass on money between them.
+
+## Never
+- Accept money from the new buyer before the deed is signed.
+- Transfer a booking that has an open cancellation, a RERA complaint or a court case. Ask Legal first.`, related: ['KB-006', 'KB-007', 'KB-012'] }),
+
+  D({ id: 'KB-015', code: 'RERA-04', category: 'rera', title: 'Booking amount and the Agreement for Sale (section 13)', owner: 'Kanchana', ack: true,
+    audience: { minGrade: 'G1', positions: SALES_LEGAL_FIN, teams: [], roles: [] },
+    summary: 'The 10% limit before a registered Agreement for Sale, what must be in the agreement, and the steps from booking to registration.',
+    body: `> Plain-language guide to section 13 of the Real Estate (Regulation and Development) Act, 2016 and the Karnataka rules. Legal confirms anything unclear.
+
+## The rule
+We **must not accept more than 10% of the cost** of the residence as an advance or application fee before a **written Agreement for Sale is signed and registered** (section 13(1)). Accord shows a red flag "Over 10% paid without agreement" on any client who crosses this.
+
+## From booking to registration
+1. Booking form and booking amount (within the 10%). Receipt from Accord.
+2. Allotment letter with the RERA registration number, residence, carpet area and payment plan.
+3. Agreement for Sale in the form the Karnataka rules prescribe, with the approved plans, specifications, stage-wise schedule and possession date. No clause that takes away the customer's rights under the Act.
+4. Registration at the Sub-Registrar. Stamp duty and registration charges as per the cost sheet.
+5. Only then: the next demand letter beyond 10%.
+
+## What the agreement must say
+- The carpet area as RERA defines it, and the sanctioned plans and specifications.
+- The payment schedule linked to construction stages.
+- The **date of possession** and what happens if we are late (interest, or refund with interest: RERA-05).
+- The interest rate on late payment by the customer (same prescribed rate as ours: RERA-05).
+- Defect liability of 5 years from possession (RERA-06).
+- Cancellation terms (YSC-SALES-04).
+
+## In practice
+| Situation | Do |
+|---|---|
+| Customer wants to pay more before the agreement | Politely decline; schedule the agreement first |
+| Agreement drafted but not registered | Treat as not signed for the 10% rule |
+| Loan customer | The bank disburses only after registration; plan the date with them |`, related: ['KB-010', 'KB-004', 'KB-016'] }),
+
+  D({ id: 'KB-016', code: 'RERA-05', category: 'rera', title: 'Interest, delays and refunds (sections 18 and 19, Karnataka rule 16)', owner: 'Kanchana',
+    audience: { minGrade: 'G2', positions: SALES_LEGAL_FIN, teams: [], roles: [] },
+    summary: 'The prescribed interest rate both ways, what the customer can claim if possession is late, refund timelines, and how Accounts calculates and records it.',
+    body: `> Legal confirms the rate and the clause in each executed agreement before any calculation is shared with a customer.
+
+## The prescribed rate
+Under the Karnataka rules (rule 16) the rate is the **State Bank of India's highest marginal cost of lending rate (MCLR) plus 2%**, simple interest. The same rate applies both ways: what we charge a customer for late payment, and what we pay a customer for our delay. Accounts records the SBI MCLR in Admin › Settings when SBI changes it.
+
+## When the customer pays late
+- Interest from the due date of the demand letter to the date of payment, at the prescribed rate (section 19(7)).
+- Accord's late-interest calculation is the reference. Waivers: Sales Head recommends, MD approves (RH-SH).
+
+## When we are late with possession (section 18)
+| Customer chooses | We owe |
+|---|---|
+| To **stay** in the project | Interest at the prescribed rate on the amount paid, for every month of delay, until we offer possession |
+| To **withdraw** | A refund of everything paid, with interest at the prescribed rate from each payment date, without any cancellation deduction |
+
+> In Karnataka, an order of the Authority under section 18 is to be complied with within 60 days. Do not wait for an order: Legal advises on settling before a complaint.
+
+## Refund when the customer cancels for their own reasons
+Deductions only as the executed agreement allows and within the caps in Admin › Settings › Cancellation rules (YSC-SALES-04). Refund in the parts and on the dates agreed; record each part in Accord.
+
+## Records
+Every interest calculation, waiver and refund is saved in Accord with the rate used and who approved it.`, related: ['KB-006', 'KB-010', 'KB-015'] }),
+
+  D({ id: 'KB-017', code: 'RERA-06', category: 'rera', title: 'Possession, handover, defects and conveyance (sections 11, 14, 17, 19)', owner: 'Kanchana',
+    audience: { minGrade: 'G1', positions: SALES_LEGAL_FIN, teams: [], roles: [] },
+    summary: 'The steps from the occupancy certificate to possession, the 5-year defect liability, conveyance within 3 months, and forming the association of allottees.',
+    body: `## From occupancy certificate to possession
+1. **Occupancy certificate (OC)** received. Admin uploads it to the project documents.
+2. **Offer of possession** letter to every allottee with the final statement: balance due, maintenance deposit, sinking fund, utility charges, stamp duty and registration.
+3. The customer **takes possession within 2 months of the OC** (section 19(10)). Possession checklist and snag list signed jointly; keys handed over against a possession letter.
+4. Handover kit: approved plans, as-built drawings, warranties of fittings, utility connection details and the association contact.
+
+## Conveyance (sale deed)
+- The registered conveyance deed for the residence, with the undivided share in the common areas, is to be executed **within 3 months of the OC** (section 17), unless local law says otherwise.
+- Legal prepares the deeds; Accounts confirms no dues before registration.
+- Common-area documents and plans go to the association of allottees within 30 days of the OC (section 17(2)).
+
+## Defects (section 14(3))
+- Any structural defect, or defect in workmanship, quality or services, reported **within 5 years of possession** is rectified at no cost **within 30 days**.
+- Log every complaint in Accord › Issues with photos; Post-sales gives the customer the issue number and a date.
+- Defects caused by the customer's own changes to the structure are not covered; record them with photos.
+
+## Association of allottees (section 11(4)(e))
+- Enable the association (society) once a majority of residences are booked: within 3 months where local law has no other timeline.
+- Hand over the maintenance accounts, deposits and common-area documents when the association takes charge.
+
+## Until handover to the association
+We pay all outgoings (taxes, utilities, maintenance) collected from the allottees for that purpose (section 11(4)(g)).`, related: ['KB-010', 'KB-004', 'KB-018'] }),
+
+  D({ id: 'KB-018', code: 'RERA-07', category: 'rera', title: 'Customer complaints and K-RERA complaints (section 31)', owner: 'Kanchana', ack: true,
+    audience: { minGrade: 'G1', positions: SALES_LEGAL_FIN, teams: [], roles: [] },
+    summary: 'How a customer complaint is logged, escalated and closed inside Yamuna Sky City, and what to do when a complaint reaches Karnataka RERA.',
+    body: `## Inside Yamuna Sky City
+| Step | Who | By |
+|---|---|---|
+| Log the complaint in Accord › Issues with the customer's words | Whoever receives it | Same day |
+| Acknowledge to the customer with the issue number | Post-sales | Within 1 working day |
+| Fix or reply with a plan and date | Owner of the issue | Within 7 working days |
+| Escalate if not closed | Sales Head, then MD | Day 8, day 15 |
+| Close with the customer's confirmation | Post-sales | |
+
+> Money complaints (interest, refunds, receipts) go to Accounts and Kanchana the same day.
+
+## When a customer files with Karnataka RERA
+- Complaints go to the Authority under section 31 (Form N) or to the Adjudicating Officer for compensation (Form O), online at rera.karnataka.gov.in. The filing fee is ₹1,000.
+- The day a notice reaches us: send it to Kanchana and Cyril, and log it in Accord against the client.
+- **Do not** argue the merits by e-mail, WhatsApp or phone. Acknowledge politely; Legal replies.
+- Legal collects the record from Accord: the agreement, receipts, demand letters, interaction history and issues.
+- Comply with any order within the time it gives. For a section 18 order in Karnataka, that is 60 days.
+
+## Never
+- Pressure a customer to withdraw a complaint.
+- Stop work on their residence or deny service because they complained.`, related: ['KB-010', 'KB-017', 'KB-037'] }),
 
   // ─────────────────────────────── Role handbooks
   D({ id: 'KB-020', code: 'RH-SH', category: 'role', title: 'Role handbook: Sales Head', owner: 'Aryan', ack: true,
@@ -765,3 +974,7 @@ First aid kit at the site office. Any injury or near miss to the site engineer a
 
 Nothing is destroyed without HR's and Legal's written approval and a destruction log.`, related: ['KB-039'] }),
 ]
+
+// 3 Dec: KB-006 was updated (moving to another residence). The HR desk replaces the sheet's copy only if it still has this
+// original wording, so an edit HR made is never overwritten.
+export const KB_OLD_MOVE = '## Moving to another residence\nUse **Move to another residence**: the old booking closes as Transferred, payments move with the client, a fresh cost sheet is made for the new residence, and the old car parks are freed.'

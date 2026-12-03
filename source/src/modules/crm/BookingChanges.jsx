@@ -213,7 +213,7 @@ export function CancellationCard({ c }) {
 }
 
 // Moving a booking to another residence: the old booking is closed as Transferred, a new one opens on the new residence,
-// and the payments move with the client (each keeps the residence it was first paid for).
+// and the payments move with the client: cancelled on the old residence, re-issued on the new one (3 Dec).
 function TransferBooking({ c, open, onClose }) {
   const { db, user, upsert, notify, nextId } = useStore()
   const crm = useCrm()
@@ -227,16 +227,33 @@ function TransferBooking({ c, open, onClose }) {
     const bookingId = 'YSC-B-' + String(Math.max(0, ...nums) + 1).padStart(3, '0')
     upsert('clients', { ...raw, status: 'Transferred', transferredTo: bookingId, transferDate: today(), transferNote: why }, { action: 'transferred out' })
     upsert('clients', { ...raw, id: bookingId, bookingId, unit: u.unit, status: 'Shifted unit', transferredFrom: raw.bookingId, fromUnit: raw.unit, transferDate: today(), transferNote: why, remarks: [raw.remarks, `Moved from residence ${raw.unit} on ${d(today())}${why ? ': ' + why : ''}.`].filter(Boolean).join('\n') }, { action: 'transferred in', isNew: true })
-    db.payments.filter((p) => String(p.unit) === String(raw.unit)).forEach((p) => upsert('payments', { ...p, unit: u.unit, origUnit: p.origUnit || String(raw.unit), editReason: 'Booking moved to residence ' + u.unit, editKind: 'transfer', rev: Number(p.rev || 0) + 1, lastEditedBy: user.name, lastEditedAt: new Date().toISOString() }, { silent: true }))
+    // 3 Dec: payments are no longer just re-pointed. Each receipt on the old residence is marked cancelled there (it stays
+    // on the old booking, not counted), and the same amount is re-issued on the new residence under the new booking ID
+    // with a new receipt number, dated the day the money was originally received. Admins see every step in Payment changes.
+    const oldPays = db.payments.filter((p) => String(p.unit) === String(raw.unit) && (!p.bookingId || p.bookingId === raw.bookingId) && p.transferCancelled !== 'Yes')
+    const recNos = db.payments.map((p) => Number(String(p.receiptNo || '').replace(/\D/g, ''))).filter(Boolean)
+    let nextRec = Math.max(0, ...recNos) + 1
+    const now = new Date().toISOString(), moved = []
+    oldPays.sort((a, b) => String(a.date).localeCompare(String(b.date))).forEach((p) => {
+      const receiptNo = 'YSC-' + String(nextRec++).padStart(3, '0')
+      const newId = nextId('payments', 'L-', 4)
+      upsert('payments', { ...p, id: newId, unit: Number(u.unit), bookingId, receiptNo, entryNo: undefined, origUnit: String(raw.unit), demandLetter: '', tcOnReceipt: '', rev: 0, editReason: '', editKind: '', lastEditedBy: '', lastEditedAt: '',
+        reissuedFrom: p.receiptNo || p.id, reissuedFromUnit: String(raw.unit), reissuedFromBooking: raw.bookingId, reissuedOn: today(), reissuedBy: user.name,
+        note: [p.note, `Re-issued on ${d(today())} for residence ${u.unit} (booking ${bookingId}) against receipt ${p.receiptNo || p.id} of residence ${raw.unit}, which was cancelled when the booking moved.`].filter(Boolean).join(' ') }, { silent: true, isNew: true })
+      upsert('payments', { ...p, bookingId: p.bookingId || raw.bookingId, counted: 'No', transferCancelled: 'Yes', cancelledOn: today(), reissuedAs: receiptNo, reissuedAsUnit: String(u.unit), editReason: `Cancelled: booking moved from residence ${raw.unit} to ${u.unit}. Re-issued as receipt ${receiptNo} (booking ${bookingId}).`, editKind: 'transfer', rev: Number(p.rev || 0) + 1, lastEditedBy: user.name, lastEditedAt: now }, { silent: true })
+      upsert('paymentEdits', { id: nextId('paymentEdits', 'PE-', 4), at: now, by: user.name, paymentId: p.id, receiptNo: p.receiptNo, unit: raw.unit, client: raw.name, reason: `Booking moved from ${raw.unit} to ${u.unit}: receipt cancelled on ${raw.unit} and re-issued as ${receiptNo} on ${u.unit}, dated ${d(p.date)}.`, changes: JSON.stringify([{ field: 'counted', label: 'Counted in totals', from: p.counted, to: 'No' }, { field: 'reissuedAs', label: 'Re-issued as', from: '', to: receiptNo + ' · ' + u.unit }]) }, { silent: true })
+      moved.push([p.receiptNo || p.id, receiptNo, p.amount])
+    })
     const doc = db.documents.find((x) => x.bookingId === raw.bookingId); if (doc) upsert('documents', { ...doc, id: bookingId, bookingId }, { silent: true })
     // 8 Nov: car parks belong to the residence's band, so the old residence's slots are freed; plan the new residence from Car parking
     db.parking.filter((p) => String(p.unit) === String(raw.unit)).forEach((p) => upsert('parking', { ...p, ...RELEASE }, { silent: true }))
-    upsert('interactions', { id: nextId('interactions', 'I-', 4), date: today(), time: new Date().toTimeString().slice(0, 5), by: user.name, type: 'Client', recordId: c.clientId, recordName: c.name, mode: 'Note (imported)', purpose: 'Unit change / transfer', summary: `Booking moved from residence ${raw.unit} to ${u.unit}${why ? ' (' + why + ')' : ''}. New booking ID ${bookingId}. Cost sheet and agreement to be revised.`, status: 'Done' }, { silent: true })
-    notify(`Moved to residence ${u.unit} (${bookingId}). Revise the cost sheet and agreement for the new residence.`)
+    upsert('interactions', { id: nextId('interactions', 'I-', 4), date: today(), time: new Date().toTimeString().slice(0, 5), by: user.name, type: 'Client', recordId: c.clientId, recordName: c.name, mode: 'Note (imported)', purpose: 'Unit change / transfer', summary: `Booking moved from residence ${raw.unit} to ${u.unit}${why ? ' (' + why + ')' : ''}. New booking ID ${bookingId}. ${moved.length ? `${moved.length} receipt(s) cancelled on ${raw.unit} and re-issued on ${u.unit} with their original dates: ${moved.map(([o, n]) => o + ' → ' + n).join(', ')}.` : 'No payments to move.'} Cost sheet and agreement to be revised.`, status: 'Done' }, { silent: true })
+    notify(`Moved to residence ${u.unit} (${bookingId}). ${moved.length ? moved.length + ' receipt(s) re-issued with new numbers. ' : ''}Revise the cost sheet and agreement for the new residence.`)
     onClose(); window.location.hash = '#/crm/clients/' + bookingId
   }
   return <Modal open={open} onClose={onClose} title={`Move ${c.name} to another residence`} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={go}>Move the booking</Button></>}>
-    <p className="small muted" style={{ marginTop: 0 }}>Residence {c.unit} is closed as Transferred and a new booking opens on the new residence with the same client. Payments move with the client; each keeps the residence it was first paid for. Make a new cost sheet for the new residence afterwards.</p>
+    <p className="small muted" style={{ marginTop: 0 }}>Residence {c.unit} is closed as Transferred and a new booking (new booking ID) opens on the new residence with the same client. Every receipt on {c.unit} is shown as cancelled there and re-issued on the new residence: same amount, same date as originally paid, a new receipt number and the new booking ID. Make a new cost sheet for the new residence afterwards.</p>
+    {(() => { const pays = db.payments.filter((p) => String(p.unit) === String(c.unit) && (!p.bookingId || p.bookingId === c.bookingId) && p.transferCancelled !== 'Yes'); return pays.length ? <p className="small" style={{ marginTop: 0 }}><b>{pays.length} receipt(s)</b> will move ({inr(pays.reduce((a, p) => a + Number(p.amount || 0), 0))}): {pays.map((p) => p.receiptNo || p.id).join(', ')}.</p> : null })()}
     <div className="form fc2">
       <Field label="New residence"><Select options={free.map((u) => ({ value: String(u.unit), label: `${u.unit} · ${u.type} · ${u.area} sft` }))} value={to} onChange={(e) => setTo(e.target.value)} placeholder="Free residences" /></Field>
       <Field label="Reason"><Input value={why} onChange={(e) => setWhy(e.target.value)} placeholder="e.g. upgrade to 4 BHK" /></Field>
