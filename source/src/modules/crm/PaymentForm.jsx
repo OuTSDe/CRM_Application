@@ -26,7 +26,7 @@ const FIELDS = (units = [], letters = []) => [
   { k: 'note', l: 'Note', t: 'textarea', span: 'all' },
 ]
 export default function PaymentForm({ open, onClose, unit, edit }) {
-  const { db, user, upsert, nextId, notify, upload, backend, pushNote, settings } = useStore()
+  const { db, user, upsert, remove, nextId, notify, upload, backend, pushNote, settings } = useStore()
   const crm = useCrm()
   const here = (window.location.hash || '').slice(1).split('?')[0] || '/'
   const dkey = edit ? 'pay:edit:' + edit.id : 'pay:new:' + (unit || 'any')
@@ -35,11 +35,12 @@ export default function PaymentForm({ open, onClose, unit, edit }) {
   const setV = (f) => setSv((s0) => (typeof f === 'function' ? f(s0 || {}) : f))
   const [file, setFile] = useState(null)
   const [confirm, setConfirm] = useState(null)
+  const [del, setDel] = useState(false)
   useEffect(() => {
     if (open) {
       if (edit) slot.open({ ...edit, unit: String(edit.unit ?? ''), editReason: '' })
       else { const c0 = crm.byUnit[unit]; slot.open({ unit: unit ? String(unit) : '', payer: c0?.name || '', date: today(), counted: 'Yes', realisation: 'Pending', mode: 'NEFT', towards: 'Construction milestone' }) }
-      setFile(null); setConfirm(null)
+      setFile(null); setConfirm(null); setDel(false)
     } else if (sv) slot.close()
   }, [open]) // eslint-disable-line
   const c = crm.byUnit[v.unit]
@@ -95,14 +96,30 @@ export default function PaymentForm({ open, onClose, unit, edit }) {
     const r = upsert('payments', { ...v, unit: Number(v.unit), amount: Number(v.amount), id: nextId('payments', 'L-', 4), entryNo: undefined, receiptNo, origUnit: String(v.unit), tcOnReceipt: c?.tc || '', proofUrl }, { action: 'payment recorded' })
     if (r) { slot.done(); notify(`Receipt ${receiptNo} created`); onClose(r) }
   }
-  const close = () => { slot.close(); setConfirm(null); onClose() }
+  const close = () => { slot.close(); setConfirm(null); setDel(false); onClose() }
+  // 17 Dec: an admin can delete a wrong or test entry outright (e.g. a ₹1 test receipt), so its receipt number is free
+  // again for the next real receipt. The reason and the deleted entry are kept in the payment-edit history.
+  const canDelete = !!edit && user?.appRole === 'admin'
+  const doDelete = () => {
+    const why = String(v.editReason || '').trim()
+    if (!why) { notify('Write the reason for deleting it first', 'bad'); return }
+    if (!del) { setDel(true); return }
+    upsert('paymentEdits', { id: nextId('paymentEdits', 'PE-', 4), at: new Date().toISOString(), by: user.name, paymentId: edit.id, receiptNo: edit.receiptNo || '', unit: edit.unit, client: crm.byUnit[edit.unit]?.name || '', reason: why,
+      changes: JSON.stringify([{ field: 'deleted', label: 'Entry deleted', from: `${edit.receiptNo || edit.id} · ${edit.date || ''} · ₹${edit.amount} · ${edit.mode || ''}`, to: '' }]), high: 'Yes' }, { system: true, silent: true })
+    remove('payments', edit.id)
+    slot.done(); setDel(false)
+    notify(`Entry ${edit.receiptNo || edit.id} deleted. ${edit.receiptNo || 'Its number'} is free for the next receipt.`)
+    onClose({ ...edit, deleted: true })
+  }
   return (
     <Modal open={open && !!sv} onClose={close} title={edit ? 'Edit payment entry · ' + (edit.receiptNo || edit.id) : 'Record payment'} wide footer={<>
+      {canDelete && !confirm && <Button variant={del ? 'danger' : undefined} onClick={doDelete} style={{ marginRight: 'auto' }}>{del ? `Yes, delete ${edit.receiptNo || edit.id} for good` : 'Delete this entry'}</Button>}
       <Button onClick={close}>Close (draft kept)</Button>
-      {confirm && <Button onClick={() => setConfirm(null)}>Back to the form</Button>}
+      {(confirm || del) && <Button onClick={() => { setConfirm(null); setDel(false) }}>Back to the form</Button>}
       <Button variant="primary" onClick={save}>{edit ? (confirm ? 'Yes, save the change' : 'Review the change') : 'Save and open receipt'}</Button></>}>
       <DraftNote at={slot.restoredAt} onDiscard={() => { slot.discard(); setConfirm(null) }} />
       {edit && <div className="note warn small">Edits apply straight away and every admin is told, with the reason. The receipt shows it was revised.{canFixNo ? ' Admins and finance can also correct the receipt number (only to a number no other receipt uses).' : ' The receipt number stays the same.'} To cancel a receipt, set <b>Counted in totals</b> to No.</div>}
+      {del && <div className="note warn">This deletes <b>{edit.receiptNo || edit.id}</b> ({d(edit.date)}, {inr(edit.amount)}, residence {edit.unit}) from Accord and the Google Sheet. Use it only for a test or a wrong entry; to cancel a real receipt, set <b>Counted in totals</b> to No instead. Reason: {v.editReason}</div>}
       {confirm ? <div>
         <p style={{ marginTop: 0 }}>You are changing receipt <b>{edit.receiptNo || edit.id}</b>:</p>
         <table className="table dense"><thead><tr><th>Field</th><th>Now</th><th>Will be</th></tr></thead>

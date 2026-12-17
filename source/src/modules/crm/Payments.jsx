@@ -103,6 +103,7 @@ export function Receipt() {
   const [qs] = useSearchParams()
   const p = db.payments.find((x) => x.id === id)
   const [edit, setEdit] = useState(() => String(qs.get('draft') || '') === 'pay:edit:' + id)
+  const nav = useNavigate()
   if (!seesMoney(user)) return <Page title="Receipt" back={true}><span className="locked">Receipts are issued and shared by finance</span></Page>
   if (!p) return <Page title="Receipt not found" back={true} />
   const c = crm.byUnit[p.unit]
@@ -111,7 +112,7 @@ export function Receipt() {
       <div className="doc-tools no-print"><Link className="btn" to={c ? '/crm/clients/' + c.id : '/crm/payments'}>← Back</Link>{canRecordPayment(user) && <Button onClick={() => setEdit(true)}>Edit entry</Button>}<Button variant="primary" onClick={() => window.print()}>Print or save as PDF</Button></div>
       <ReceiptDoc p={p} crm={crm} />
       <EditHistory p={p} />
-      {edit && <PaymentForm open edit={p} unit={p.unit} onClose={() => setEdit(false)} />}
+      {edit && <PaymentForm open edit={p} unit={p.unit} onClose={(r) => { setEdit(false); if (r?.deleted) nav(c ? '/crm/clients/' + c.id : '/crm/payments') }} />}
     </div>
   )
 }

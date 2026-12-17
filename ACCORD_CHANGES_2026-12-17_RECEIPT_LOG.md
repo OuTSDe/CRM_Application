@@ -22,3 +22,9 @@
 - 21 receipts added. YSC-168 (dated 2023 in the log) was left unticked.
 - Next receipt number set to 184. No receipt number used twice.
 - In the backend simulator, the whole renumber chain went through in one save with nothing refused, and an edit to a receipt that carries a booking ID landed on the right receipt.
+
+## Later on 17 Dec: admins can delete a payment entry
+- An admin opens the receipt, clicks Edit entry, writes a reason, then clicks **Delete this entry** and confirms (Yes, delete YSC-… for good).
+- The entry is removed from Accord and the sheet, and its receipt number is free for the next receipt. A history line (high) keeps the reason and what was deleted.
+- This is meant for test or wrong entries only. A real receipt is still cancelled by setting Counted in totals to No.
+- No backend change is needed: admins could already delete.
