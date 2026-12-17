@@ -15,8 +15,25 @@ const amt = (x) => Math.round(Number(x) || 0)
 const day = (x) => String(x || '').slice(0, 10)
 const sameRow = (p, x) => Number(p.unit) === x.unit && amt(p.amount) === amt(x.amount) && day(p.date) === x.date
 const goodUnit = (u) => u >= 101 && u <= 9999
+const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase().replace(/\.0$/, '')
+// 17 Dec (later): the other details follow the log too: who paid, mode, reference, instrument date, bank and towards.
+// A blank cell in the log never clears Accord's value, and a reference Excel has cut short (515118000000 for the UTR
+// 515118392771, or a stray 0.06605) never replaces the full one.
+export function detailsFromLog(p, x, modeOf) {
+  const set = {}
+  if (x.name && norm(x.name) !== norm(p.payer)) set.payer = x.name
+  const m = modeOf ? modeOf(x.modeRaw) : x.mode
+  if (m && m !== p.mode) set.mode = m
+  const ins = String(x.instrument ?? '').trim(), mine = String(p.instrument ?? '').trim().replace(/\.0$/, '')
+  const cut = /^\d*\.\d+$/.test(ins) || /e\+/i.test(ins) || (/^\d{9,}0{3}$/.test(ins) && /^\d+$/.test(mine) && mine.length === ins.length && mine.slice(0, 5) === ins.slice(0, 5))
+  if (ins && !cut && norm(ins) !== norm(mine)) set.instrument = ins
+  if (x.instrumentDate && x.instrumentDate !== day(p.instrumentDate)) set.instrumentDate = x.instrumentDate
+  if (x.bank && norm(x.bank) !== norm(p.bank)) set.bank = x.bank
+  if (x.towards && norm(x.towards) !== norm(p.towards)) set.towards = x.towards
+  return set
+}
 
-export function planRecon(rows, payments, byUnit, receiptNext) {
+export function planRecon(rows, payments, byUnit, receiptNext, modeOf) {
   const seen = {}
   rows.forEach((x) => { if (isNo(x.receiptNo)) seen[up(x.receiptNo)] = (seen[up(x.receiptNo)] || 0) + 1 })
   const logRow = {}
@@ -31,15 +48,19 @@ export function planRecon(rows, payments, byUnit, receiptNext) {
   Object.values(logRow).forEach((x) => {
     if ((byNo[up(x.receiptNo)] || []).some((p) => sameRow(p, x))) return
     const twins = pays.filter((p) => up(p.receiptNo) !== up(x.receiptNo) && sameRow(p, x) && !agrees(p) && !leaving.has(p.id))
-    if (twins.length === 1) { leaving.add(twins[0].id); renum.push({ kind: 'renumber', p: twins[0], from: up(twins[0].receiptNo), to: up(x.receiptNo), x }) }
+    if (twins.length === 1) { leaving.add(twins[0].id); renum.push({ kind: 'renumber', p: twins[0], from: up(twins[0].receiptNo), to: up(x.receiptNo), x, set: detailsFromLog(twins[0], x, modeOf) }) }
   })
 
   // 2 and 3. what holds a log number but differs from it
   const fixes = [], displaced = [], left = []
   Object.values(logRow).forEach((x) => {
     const mine = (byNo[up(x.receiptNo)] || []).filter((p) => !leaving.has(p.id))
-    if (!mine.length || mine.some((p) => sameRow(p, x))) return
-    if (mine.length > 1) { left.push({ x, why: `Accord has ${up(x.receiptNo)} split across ${mine.map((p) => p.unit).join(' and ')}` }); return }
+    if (!mine.length) return
+    const agree = mine.find((p) => sameRow(p, x))
+    if (agree) { const set = detailsFromLog(agree, x, modeOf); if (Object.keys(set).length) fixes.push({ kind: 'fix', p: agree, set, x }); return }
+    if (mine.length > 1) {   // split across residences: residence and amount stay, the other details follow the log
+      mine.forEach((p) => { const set = detailsFromLog(p, x, modeOf); if (x.date && day(p.date) !== x.date) set.date = x.date; if (Object.keys(set).length) fixes.push({ kind: 'fix', p, set, x }) })
+      left.push({ x, why: `Accord has ${up(x.receiptNo)} split across ${mine.map((p) => p.unit).join(' and ')}; residence and amount kept` }); return }
     const p = mine[0]
     const uOk = Number(p.unit) === x.unit, aOk = amt(p.amount) === amt(x.amount), dOk = day(p.date) === x.date
     if (!uOk && !aOk && !dOk) { displaced.push({ kind: 'move', p, from: up(p.receiptNo), x }); return }
@@ -47,6 +68,7 @@ export function planRecon(rows, payments, byUnit, receiptNext) {
     if (!uOk) { if (goodUnit(x.unit) && byUnit[x.unit]) set.unit = x.unit; else why.push(goodUnit(x.unit) ? `residence ${x.unit} has no booking` : 'no single residence in the log') }
     if (!aOk && x.amount > 0) set.amount = amt(x.amount)
     if (!dOk && x.date) set.date = x.date
+    Object.assign(set, detailsFromLog(p, x, modeOf))
     if (Object.keys(set).length) fixes.push({ kind: 'fix', p, set, x })
     if (why.length) left.push({ x, why: why.join('; ') })
   })

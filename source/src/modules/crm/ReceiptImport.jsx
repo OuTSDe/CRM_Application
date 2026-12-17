@@ -80,6 +80,8 @@ export default function ReceiptImport() {
   const [pick, setPick] = useState({})
   const [show, setShow] = useState('new')
   const [fileName, setFileName] = useState('')
+  const FLD = { receiptNo: 'Receipt no.', unit: 'Residence', amount: 'Amount', date: 'Date', payer: 'Received from', mode: 'Mode', instrument: 'Reference', instrumentDate: 'Instrument date', bank: 'Bank', towards: 'Towards' }
+  const showV = (k, v) => (v === '' || v == null ? '–' : k === 'amount' ? inr(v) : k === 'date' || k === 'instrumentDate' ? d(v) : String(v))
   const towardsList = META.lists['Payment towards'] || ['Booking advance', 'On agreement', 'Construction milestone']
   const towardsOf = (x) => { const s = String(x || '').trim(); if (!s) return ''; if (/^booking\s*adv/i.test(s)) return 'Booking advance'
     return towardsList.find((t) => t.toLowerCase() === s.toLowerCase()) || s }
@@ -105,12 +107,12 @@ export default function ReceiptImport() {
     } catch (e) { setErr(e.message || String(e)) }
   }
 
-  const plan = useMemo(() => rows ? planRecon(rows, db.payments, crm.byUnit, settings?.receiptNext) : null, [rows, db.payments, crm, settings?.receiptNext])
+  const plan = useMemo(() => rows ? planRecon(rows, db.payments, crm.byUnit, settings?.receiptNext, modeOf) : null, [rows, db.payments, crm, settings?.receiptNext])
   const checked = useMemo(() => {
     if (!rows || !plan) return []
     const seen = {}; rows.forEach((x) => { if (x.receiptNo) seen[x.receiptNo] = (seen[x.receiptNo] || 0) + 1 })
     const addSet = new Set(plan.adds.map((x) => x.line))
-    const fixBy = {}; plan.fixes.forEach((f) => { fixBy[f.x.line] = f }); plan.numberMoves.forEach((m) => { if (m.x) fixBy[m.x.line] = m })
+    const fixBy = {}; plan.fixes.forEach((f) => { if (!fixBy[f.x.line]) fixBy[f.x.line] = f }); plan.numberMoves.forEach((m) => { if (m.x) fixBy[m.x.line] = m })
     const leftBy = {}; plan.left.forEach((l) => { leftBy[l.x.line] = l.why })
     const todayS = new Date().toISOString().slice(0, 10)
     return rows.map((x) => {
@@ -127,7 +129,7 @@ export default function ReceiptImport() {
       if (!x.unit) why.push('no residence number')
       else if (!crm.byUnit[x.unit]) why.push(`residence ${x.unit} has no booking in Accord: add the booking first`)
       let status, note = ''
-      if (fixBy[x.line]) { const f = fixBy[x.line]; status = 'fix'; note = f.kind === 'fix' ? `Accord ${f.p.receiptNo}: ` + Object.entries(f.set).map(([k, v]) => `${k === 'unit' ? 'residence' : k} ${k === 'amount' ? inr(f.p[k]) : k === 'date' ? d(f.p[k]) : f.p[k] || '–'} → ${k === 'amount' ? inr(v) : k === 'date' ? d(v) : v}`).join(', ') : `Accord has it as ${f.from}: renumber to ${f.to}` }
+      if (fixBy[x.line]) { const f = fixBy[x.line]; status = 'fix'; note = (f.kind === 'fix' ? `Accord ${f.p.receiptNo}: ` : `Accord has it as ${f.from}: renumber to ${f.to}` + (Object.keys(f.set || {}).length ? '; ' : '')) + Object.entries(f.set || {}).map(([k, v]) => `${FLD[k].toLowerCase()} ${showV(k, f.p[k])} → ${showV(k, v)}`).join(', ') }
       else if (addSet.has(x.line)) { status = why.length ? 'skip' : 'new'; note = (why.length ? why : [...warn, x.modeNote].filter(Boolean)).join('; ') }
       else if (leftBy[x.line]) { status = 'differs'; note = leftBy[x.line] + ' (Accord keeps its own entry)' }
       else if (why.length) { status = 'skip'; note = why.join('; ') }
@@ -158,7 +160,7 @@ export default function ReceiptImport() {
     const cur = Object.fromEntries(db.payments.map((p) => [p.id, p]))
     let nm = 0, nf = 0, n = 0
     // receipt numbers first, in the planned order, so a number is always free before it is given
-    moves.filter(moveOn).forEach((m) => { const r = edit(cur[m.p.id], { receiptNo: m.to }); if (r) { cur[m.p.id] = r; nm++ } })
+    moves.filter(moveOn).forEach((m) => { const r = edit(cur[m.p.id], { receiptNo: m.to, ...(m.park ? {} : m.set || {}) }); if (r) { cur[m.p.id] = r; nm++ } })
     fixes.filter(fixOn).forEach((f) => { const p = cur[f.p.id], patch = { ...f.set }
       if (patch.unit && p.bookingId) patch.bookingId = crm.byUnit[patch.unit]?.bookingId || p.bookingId
       const r = edit(p, patch); if (r) { cur[f.p.id] = r; nf++ } })
@@ -172,7 +174,7 @@ export default function ReceiptImport() {
     })
     if (plan.nextNo > (Number(settings?.receiptNext) || 0)) setSettings({ receiptNext: plan.nextNo })
     setBusy(false)
-    notify(`Done: ${nm} receipt number${nm === 1 ? '' : 's'} corrected, ${nf} receipt${nf === 1 ? '' : 's'} corrected, ${n} added. Next receipt number: YSC-${plan.nextNo}.`)
+    notify(`Done: ${nm} receipt number${nm === 1 ? '' : 's'} corrected, ${nf} receipt${nf === 1 ? '' : 's'} brought in line with the log, ${n} added. Next receipt number: YSC-${plan.nextNo}.`)
   }
 
   const tone = { new: 'info', same: 'good', fix: 'warn', differs: 'neutral', skip: 'bad' }
@@ -187,9 +189,9 @@ export default function ReceiptImport() {
         <h4 style={{ margin: '8px 0' }}>Changes to receipts already in Accord</h4>
         <table className="table dense"><thead><tr><th /><th>Receipt in Accord</th><th>Residence</th><th className="right">Amount</th><th>Date</th><th>Change</th></tr></thead><tbody>
           {moves.map((m) => <tr key={'m' + m.p.id}><td><input type="checkbox" checked={moveOn(m)} onChange={(e) => setPick({ ...pick, ['m' + m.p.id]: e.target.checked })} /></td><td className="mono">{m.from}</td><td>{m.p.unit}</td><td className="right">{inr(m.p.amount)}</td><td className="small">{d(m.p.date)}</td>
-            <td>Receipt no. → <b className="mono">{m.to}</b>{m.kind === 'move' && <div className="small muted">not in the log; its number belongs to another receipt there</div>}{m.park && <div className="small muted">for a moment, to free its number</div>}</td></tr>)}
+            <td>Receipt no. → <b className="mono">{m.to}</b>{!m.park && Object.entries(m.set || {}).map(([k, v]) => <div key={k} className="small">{FLD[k]}: {showV(k, m.p[k])} → <b>{showV(k, v)}</b></div>)}{m.kind === 'move' && <div className="small muted">not in the log; its number belongs to another receipt there</div>}{m.park && <div className="small muted">for a moment, to free its number</div>}</td></tr>)}
           {fixes.map((f) => <tr key={'f' + f.p.id}><td><input type="checkbox" checked={fixOn(f)} onChange={(e) => setPick({ ...pick, ['f' + f.p.id]: e.target.checked })} /></td><td className="mono">{f.p.receiptNo}</td><td>{f.p.unit || '–'}</td><td className="right">{inr(f.p.amount)}</td><td className="small">{d(f.p.date)}</td>
-            <td>{Object.entries(f.set).map(([k, v]) => <div key={k}>{k === 'unit' ? 'Residence' : k === 'amount' ? 'Amount' : 'Date'} → <b>{k === 'amount' ? inr(v) : k === 'date' ? d(v) : v}</b></div>)}</td></tr>)}
+            <td>{Object.entries(f.set).map(([k, v]) => <div key={k} className="small">{FLD[k]}: {showV(k, f.p[k])} → <b>{showV(k, v)}</b></div>)}</td></tr>)}
         </tbody></table>
         <p className="small muted">After applying, the next receipt number is set to YSC-{plan.nextNo}.</p>
       </div>}

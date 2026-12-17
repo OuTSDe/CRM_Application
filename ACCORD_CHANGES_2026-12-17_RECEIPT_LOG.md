@@ -28,3 +28,9 @@
 - The entry is removed from Accord and the sheet, and its receipt number is free for the next receipt. A history line (high) keeps the reason and what was deleted.
 - This is meant for test or wrong entries only. A real receipt is still cancelled by setting Counted in totals to No.
 - No backend change is needed: admins could already delete.
+
+## Later on 17 Dec: every detail follows the log
+- Apply now also matches who paid, mode, reference (UTR or cheque number), instrument date, bank and towards. This covers receipts that already agree on flat, amount and date, renumbered receipts, and receipts split across flats (their flat and amount stay as they are).
+- A blank cell in the log never clears Accord's value (for example, YSC-064 has no mode).
+- A reference that Excel has cut short (515118000000 instead of UTR 515118392771, or a stray 0.06605) never replaces Accord's full one.
+- Tested on the 17 Dec log: 60 changes (7 renumbers, 32 corrections, 21 additions). Running Apply a second time finds nothing left to correct. The five 4201 receipts (YSC-049, 064, 104, 141, 182) now match the log exactly.
