@@ -4,11 +4,16 @@ import { useCrm } from '../../lib/calc.js'
 import { inr, d } from '../../lib/format.js'
 import { Button, Card, Badge } from '../../components/ui.jsx'
 import { META } from '../../lib/seed.js'
+import { planRecon } from '../../lib/receiptRecon.js'
+import { paymentDiff, PAY_HIGH } from './PaymentForm.jsx'
 
 // 15 Dec: import the finance team's Excel receipt log (Yamuna_Sky_City_Payment_Receipts_log_*.xlsx, tab "RECEIPT LOG") into
 // Payments. The file is read only in this browser (nothing is uploaded or sent to GitHub). Each row is compared with Accord:
 // new receipts can be imported; receipts already in Accord are left alone; rows that differ or cannot be imported are listed
-// with the reason so finance can fix them by hand. Nothing already in Accord is ever overwritten.
+// with the reason so finance can fix them by hand.
+// 17 Dec: the log is now the record. "Apply" also corrects Accord to it: receipt numbers Accord gave out of step with the
+// log are renumbered, receipts whose residence, amount or date differ from the log are corrected (each with a reason and
+// a history line), the missing receipts are added and the next receipt number is set after the log's last one.
 
 // ── a small .xlsx reader (zip + XML), so no spreadsheet library is needed
 async function unzip(buf) {
@@ -67,7 +72,7 @@ const modeOf = (m) => MODES.find((x) => x.toLowerCase() === String(m || '').trim
 const COLS = { receiptNo: /receipt no/i, date: /receipt date/i, unit: /unit/i, name: /client name/i, amount: /amount/i, mode: /^mode/i, instrument: /instrument \/|utr/i, instrumentDate: /instrument date/i, bank: /drawn on|bank/i, towards: /towards/i, tc: /consideration/i, remarks: /remark/i }
 
 export default function ReceiptImport() {
-  const { db, upsert, nextId, notify, user } = useStore()
+  const { db, upsert, nextId, notify, user, backend, settings, setSettings } = useStore()
   const crm = useCrm()
   const [rows, setRows] = useState(null)
   const [err, setErr] = useState('')
@@ -100,47 +105,63 @@ export default function ReceiptImport() {
     } catch (e) { setErr(e.message || String(e)) }
   }
 
+  const plan = useMemo(() => rows ? planRecon(rows, db.payments, crm.byUnit, settings?.receiptNext) : null, [rows, db.payments, crm, settings?.receiptNext])
   const checked = useMemo(() => {
-    if (!rows) return []
-    const byNo = {}; db.payments.forEach((p) => { if (p.receiptNo) (byNo[String(p.receiptNo).toUpperCase()] ||= []).push(p) })
+    if (!rows || !plan) return []
     const seen = {}; rows.forEach((x) => { if (x.receiptNo) seen[x.receiptNo] = (seen[x.receiptNo] || 0) + 1 })
+    const addSet = new Set(plan.adds.map((x) => x.line))
+    const fixBy = {}; plan.fixes.forEach((f) => { fixBy[f.x.line] = f }); plan.numberMoves.forEach((m) => { if (m.x) fixBy[m.x.line] = m })
+    const leftBy = {}; plan.left.forEach((l) => { leftBy[l.x.line] = l.why })
+    const todayS = new Date().toISOString().slice(0, 10)
     return rows.map((x) => {
       const mode = modeOf(x.modeRaw)
-      const why = []
-      if (/^#(REF|VALUE|N\/A)/i.test(String(x.amount)) || !x.amount) why.push('no amount')
+      const why = [], warn = []
+      if (!x.amount) why.push('no amount')
       if (!x.receiptNo || !/^YSC-\d+$/i.test(x.receiptNo)) why.push(x.receiptNo ? `receipt no. "${x.receiptNo}" is not a YSC-number` : 'no receipt number')
       else if (seen[x.receiptNo] > 1) why.push(`receipt ${x.receiptNo} appears ${seen[x.receiptNo]} times in the file`)
       if (/^tds$/i.test(x.modeRaw)) why.push('TDS entry: add it as "TDS deducted" on the receipt it belongs to')
-      else if (!mode) why.push(x.modeRaw ? `mode "${x.modeRaw}" is not an official payment mode` : 'no payment mode')
+      else if (!mode && x.modeRaw) why.push(`mode "${x.modeRaw}" is not an official payment mode`)
+      else if (!mode) why.length || (x.modeNote = 'no payment mode in the log: fill it in later')
       if (!x.date) why.push('no receipt date')
+      else if (x.date < '2024-01-01' || x.date > todayS) warn.push(`check the date (${d(x.date)}) in the log`)
       if (!x.unit) why.push('no residence number')
-      else if (!crm.byUnit[x.unit]) why.push(`residence ${x.unit} has no booking in Accord`)
-      const same = x.receiptNo ? byNo[x.receiptNo] || [] : []
-      let status = 'new', note = ''
-      if (same.length) {
-        const p = same[0], diffs = []
-        if (Number(p.unit) !== x.unit) diffs.push(`residence ${p.unit} in Accord`)
-        if (Math.round(Number(p.amount)) !== Math.round(x.amount)) diffs.push(`${inr(p.amount)} in Accord`)
-        if (String(p.date || '').slice(0, 10) !== x.date) diffs.push(`dated ${d(p.date)} in Accord`)
-        status = diffs.length ? 'differs' : 'same'; note = diffs.join(', ')
-      } else if (why.length) { status = 'skip'; note = why.join('; ') }
-      else {
-        const twin = db.payments.find((p) => Number(p.unit) === x.unit && Math.round(Number(p.amount)) === Math.round(x.amount) && String(p.date || '').slice(0, 10) === x.date)
-        if (twin) { status = 'differs'; note = `same residence, amount and date already in Accord as ${twin.receiptNo || twin.id}` }
-      }
-      return { ...x, mode, status, note }
+      else if (!crm.byUnit[x.unit]) why.push(`residence ${x.unit} has no booking in Accord: add the booking first`)
+      let status, note = ''
+      if (fixBy[x.line]) { const f = fixBy[x.line]; status = 'fix'; note = f.kind === 'fix' ? `Accord ${f.p.receiptNo}: ` + Object.entries(f.set).map(([k, v]) => `${k === 'unit' ? 'residence' : k} ${k === 'amount' ? inr(f.p[k]) : k === 'date' ? d(f.p[k]) : f.p[k] || '–'} → ${k === 'amount' ? inr(v) : k === 'date' ? d(v) : v}`).join(', ') : `Accord has it as ${f.from}: renumber to ${f.to}` }
+      else if (addSet.has(x.line)) { status = why.length ? 'skip' : 'new'; note = (why.length ? why : [...warn, x.modeNote].filter(Boolean)).join('; ') }
+      else if (leftBy[x.line]) { status = 'differs'; note = leftBy[x.line] + ' (Accord keeps its own entry)' }
+      else if (why.length) { status = 'skip'; note = why.join('; ') }
+      else status = 'same'
+      return { ...x, mode, status, note, warn: warn.length > 0 }
     })
-  }, [rows, db.payments, crm])
+  }, [rows, plan, crm])
 
   const counts = checked.reduce((a, x) => ({ ...a, [x.status]: (a[x.status] || 0) + 1 }), {})
-  const isPicked = (x) => x.status === 'new' && pick[x.line] !== false
+  const isPicked = (x) => x.status === 'new' && (pick[x.line] ?? !x.warn)
   const chosen = checked.filter(isPicked)
   const list = checked.filter((x) => show === 'all' || x.status === show)
+  const moves = plan?.numberMoves || [], fixes = plan?.fixes || []
+  const moveOn = (m) => pick['m' + m.p.id] !== false, fixOn = (f) => pick['f' + f.p.id] !== false
+  const nChanges = moves.filter(moveOn).length + fixes.filter(fixOn).length + chosen.length
 
+  const reason = `Brought in line with the finance team's receipt log${fileName ? ' (' + fileName + ')' : ''}`
+  const edit = (p, patch) => {
+    const rec = { ...p, ...patch, rev: Number(p.rev || 0) + 1, lastEditedBy: user.name, lastEditedAt: new Date().toISOString(), editReason: reason }
+    const ch = paymentDiff(p, rec)
+    const r = upsert('payments', rec, { action: 'payment corrected to the Excel receipt log' })
+    if (r && !backend) upsert('paymentEdits', { id: nextId('paymentEdits', 'PE-', 4), at: new Date().toISOString(), by: user.name, paymentId: rec.id, receiptNo: rec.receiptNo, unit: rec.unit, client: crm.byUnit[rec.unit]?.name || '', reason, changes: JSON.stringify(ch), high: ch.some((x) => PAY_HIGH.includes(x.field)) ? 'Yes' : 'No' }, { system: true, silent: true })
+    return r
+  }
   const doImport = () => {
-    if (!chosen.length) return
+    if (!nChanges) return
     setBusy(true)
-    let n = 0
+    const cur = Object.fromEntries(db.payments.map((p) => [p.id, p]))
+    let nm = 0, nf = 0, n = 0
+    // receipt numbers first, in the planned order, so a number is always free before it is given
+    moves.filter(moveOn).forEach((m) => { const r = edit(cur[m.p.id], { receiptNo: m.to }); if (r) { cur[m.p.id] = r; nm++ } })
+    fixes.filter(fixOn).forEach((f) => { const p = cur[f.p.id], patch = { ...f.set }
+      if (patch.unit && p.bookingId) patch.bookingId = crm.byUnit[patch.unit]?.bookingId || p.bookingId
+      const r = edit(p, patch); if (r) { cur[f.p.id] = r; nf++ } })
     chosen.forEach((x) => {
       const c = crm.byUnit[x.unit]
       const r = upsert('payments', { id: nextId('payments', 'L-', 4), receiptNo: x.receiptNo, unit: x.unit, origUnit: String(x.unit), payer: x.name || c?.name || '', date: x.date, amount: Math.round(x.amount), mode: x.mode,
@@ -149,19 +170,30 @@ export default function ReceiptImport() {
         importedFrom: 'Excel receipt log' }, { silent: true, action: 'payment imported from the Excel receipt log' })
       if (r !== null) n++
     })
+    if (plan.nextNo > (Number(settings?.receiptNext) || 0)) setSettings({ receiptNext: plan.nextNo })
     setBusy(false)
-    notify(`${n} receipt${n === 1 ? '' : 's'} imported into Payments`)
+    notify(`Done: ${nm} receipt number${nm === 1 ? '' : 's'} corrected, ${nf} receipt${nf === 1 ? '' : 's'} corrected, ${n} added. Next receipt number: YSC-${plan.nextNo}.`)
   }
 
-  const tone = { new: 'info', same: 'good', differs: 'warn', skip: 'bad' }
-  const label = { new: 'New', same: 'Already in Accord', differs: 'Differs from Accord', skip: 'Cannot import' }
-  return <Card title="Import receipts from the Excel receipt log" actions={rows && <span className="row gap-s">{chosen.length > 0 && <Button variant="primary" disabled={busy} onClick={doImport}>{busy ? 'Importing…' : `Import ${chosen.length} new receipt${chosen.length === 1 ? '' : 's'}`}</Button>}</span>}>
-    <p className="small muted" style={{ marginTop: 0 }}>Choose the receipt log (.xlsx, tab RECEIPT LOG). It is read only in this browser and is not uploaded anywhere. Each row is compared with Accord by receipt number: new receipts can be imported with their own receipt numbers and dates; receipts already in Accord are never changed. Rows that differ or cannot be imported are listed with the reason, to fix by hand.</p>
+  const tone = { new: 'info', same: 'good', fix: 'warn', differs: 'neutral', skip: 'bad' }
+  const label = { new: 'To add', same: 'Already in Accord', fix: 'To correct in Accord', differs: 'Left as it is', skip: 'Cannot import' }
+  return <Card title="Import receipts from the Excel receipt log" actions={rows && <span className="row gap-s">{nChanges > 0 && <Button variant="primary" disabled={busy} onClick={doImport}>{busy ? 'Applying…' : `Apply ${nChanges} change${nChanges === 1 ? '' : 's'}`}</Button>}</span>}>
+    <p className="small muted" style={{ marginTop: 0 }}>Choose the receipt log (.xlsx, tab RECEIPT LOG). It is read only in this browser and is not uploaded anywhere. Each row is compared with Accord by receipt number: the log is the record. Apply renumbers receipts Accord numbered out of step with the log, corrects the residence, amount or date where Accord differs (each with a reason and a history line, admins are told), adds the missing receipts with their own numbers and dates, and sets the next receipt number after the log's last one. Untick anything you don't want.</p>
     <label className="btn"><input type="file" accept=".xlsx" hidden onChange={(e) => load(e.target.files?.[0])} />{fileName ? 'Choose another file' : 'Choose the Excel file'}</label>
     {fileName && <span className="small muted" style={{ marginLeft: 10 }}>{fileName}</span>}
     {err && <p className="note warn">{err}</p>}
     {rows && <>
-      <div className="chips" style={{ margin: '12px 0' }}>{[['new', counts.new], ['same', counts.same], ['differs', counts.differs], ['skip', counts.skip], ['all', checked.length]].map(([k, c]) => <button key={k} type="button" className={'chip' + (show === k ? ' on' : '')} onClick={() => setShow(k)}>{k === 'all' ? 'All rows' : label[k]} · {c || 0}</button>)}</div>
+      {(moves.length > 0 || fixes.length > 0) && <div style={{ marginTop: 12 }}>
+        <h4 style={{ margin: '8px 0' }}>Changes to receipts already in Accord</h4>
+        <table className="table dense"><thead><tr><th /><th>Receipt in Accord</th><th>Residence</th><th className="right">Amount</th><th>Date</th><th>Change</th></tr></thead><tbody>
+          {moves.map((m) => <tr key={'m' + m.p.id}><td><input type="checkbox" checked={moveOn(m)} onChange={(e) => setPick({ ...pick, ['m' + m.p.id]: e.target.checked })} /></td><td className="mono">{m.from}</td><td>{m.p.unit}</td><td className="right">{inr(m.p.amount)}</td><td className="small">{d(m.p.date)}</td>
+            <td>Receipt no. → <b className="mono">{m.to}</b>{m.kind === 'move' && <div className="small muted">not in the log; its number belongs to another receipt there</div>}{m.park && <div className="small muted">for a moment, to free its number</div>}</td></tr>)}
+          {fixes.map((f) => <tr key={'f' + f.p.id}><td><input type="checkbox" checked={fixOn(f)} onChange={(e) => setPick({ ...pick, ['f' + f.p.id]: e.target.checked })} /></td><td className="mono">{f.p.receiptNo}</td><td>{f.p.unit || '–'}</td><td className="right">{inr(f.p.amount)}</td><td className="small">{d(f.p.date)}</td>
+            <td>{Object.entries(f.set).map(([k, v]) => <div key={k}>{k === 'unit' ? 'Residence' : k === 'amount' ? 'Amount' : 'Date'} → <b>{k === 'amount' ? inr(v) : k === 'date' ? d(v) : v}</b></div>)}</td></tr>)}
+        </tbody></table>
+        <p className="small muted">After applying, the next receipt number is set to YSC-{plan.nextNo}.</p>
+      </div>}
+      <div className="chips" style={{ margin: '12px 0' }}>{[['new', counts.new], ['fix', counts.fix], ['same', counts.same], ['differs', counts.differs], ['skip', counts.skip], ['all', checked.length]].map(([k, c]) => <button key={k} type="button" className={'chip' + (show === k ? ' on' : '')} onClick={() => setShow(k)}>{k === 'all' ? 'All rows' : label[k]} · {c || 0}</button>)}</div>
       <div style={{ overflowX: 'auto' }}><table className="table dense"><thead><tr>{show === 'new' && <th />}<th>Row</th><th>Receipt</th><th>Date</th><th>Residence</th><th>Client</th><th className="right">Amount</th><th>Mode</th><th>Towards</th><th>Status</th></tr></thead>
         <tbody>{list.map((x) => <tr key={x.line}>
           {show === 'new' && <td><input type="checkbox" checked={isPicked(x)} onChange={(e) => setPick({ ...pick, [x.line]: e.target.checked })} /></td>}

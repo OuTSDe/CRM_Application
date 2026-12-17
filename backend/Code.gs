@@ -39,7 +39,7 @@
  *  - Records made in demo mode carry _test = Yes: they send no reminders and are listed for clean-up.
  */
 
-var VERSION = '3.9.4';   // 17 Dec: admins and finance can correct a receipt number (unique YSC-number, with a reason); next receipt number setting. See ACCORD_CHANGES_2026-12-17_RECEIPT_NO.md
+var VERSION = '3.9.5';   // 17 Dec: admins and finance can correct a receipt number (unique YSC-number, with a reason); next receipt number setting. See ACCORD_CHANGES_2026-12-17_RECEIPT_NO.md
 // var VERSION = '3.9.3';   // 15 Dec: 'Every client' and 'Every lead' are separate ticks; advisors see only their own leads. See ACCORD_CHANGES_2026-12-15_LEADS.md
 // var VERSION = '3.9.2';   // 30 Nov (b): faster requests: migrations checked once per version, pulls read only what changed, timings returned. See ACCORD_CHANGES_2026-11-30_SPEED.md
 // var VERSION = '3.9.1';   // 30 Nov: 'Waive car park charges' tick (cost sheets at ₹0 parking), given to Cyril. See ACCORD_CHANGES_2026-11-30_COSTSHEET.md
@@ -1083,7 +1083,9 @@ function push_(u, ops) {
       }
       if (c === 'users') { var cu = find_('users', rec.id); ['pwSalt','pwHash','failed','lockedUntil','totpSecret','totpPending','totpLast','devices'].forEach(function (k) { rec[k] = cu ? cu[k] : (k === 'devices' ? [] : ''); }); rec.mfa = cu && cu.totpSecret ? 'Set' : 'Not set'; delete rec.hasPassword; }
       if (c === 'notifications' && rec.to !== u.name && !op.create) { var cn = find_('notifications', rec.id); if (cn && cn.to !== u.name && u.appRole !== 'admin') { refused.push('notifications'); return; } }
-      var before = (c === 'leads' || c === 'clients' || c === 'settings' || c === 'payments' || c === 'demandLetters') ? find_(c, rec.bookingId || rec.id) : null;
+      // 17 Dec (3.9.5): payments and demand letters carry their booking's ID too, so they are found by their own number;
+      // looking them up by booking ID found the booking's first receipt and an edit could land on the wrong one
+      var before = (c === 'payments' || c === 'demandLetters') ? find_(c, rec.id) : (c === 'leads' || c === 'clients' || c === 'settings') ? find_(c, rec.bookingId || rec.id) : null;
       if (c === 'settings') settingsLogo_(rec, before);   // 12 Nov (d)
       if (c === 'clients' && !before && rec.unit) {   // 2 Nov: no double booking, checked on the server too
         var clash = read_('clients').filter(function (x) { return String(x.unit) === String(rec.unit) && ['Cancelled', 'Transferred'].indexOf(x.status) < 0; })[0];
