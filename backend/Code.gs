@@ -39,7 +39,9 @@
  *  - Records made in demo mode carry _test = Yes: they send no reminders and are listed for clean-up.
  */
 
-var VERSION = '3.9.2';   // 30 Nov (b): faster requests: migrations checked once per version, pulls read only what changed, timings returned. See ACCORD_CHANGES_2026-11-30_SPEED.md
+var VERSION = '3.9.4';   // 17 Dec: admins and finance can correct a receipt number (unique YSC-number, with a reason); next receipt number setting. See ACCORD_CHANGES_2026-12-17_RECEIPT_NO.md
+// var VERSION = '3.9.3';   // 15 Dec: 'Every client' and 'Every lead' are separate ticks; advisors see only their own leads. See ACCORD_CHANGES_2026-12-15_LEADS.md
+// var VERSION = '3.9.2';   // 30 Nov (b): faster requests: migrations checked once per version, pulls read only what changed, timings returned. See ACCORD_CHANGES_2026-11-30_SPEED.md
 // var VERSION = '3.9.1';   // 30 Nov: 'Waive car park charges' tick (cost sheets at ₹0 parking), given to Cyril. See ACCORD_CHANGES_2026-11-30_COSTSHEET.md
 // var VERSION = '3.9.0';   // 22 Nov: booking adjustments, ledger-only (furniture / barter) entries and receipts without an official payment mode removed. See ACCORD_CHANGES_2026-11-22_ADJUSTMENTS.md
 // var VERSION = '3.8.7';   // 12 Nov (h): a new user or partner whose number is already taken gets the next free one
@@ -118,11 +120,12 @@ var MONEY_FIELDS = ['tc','receivedPerCollections','outstandingPerCollections','l
 var GRANTS = { leads: ['leads','leadInbox','interactions'], clients: [], interactions: ['interactions'], payments: [], documents: ['documents','files'], messages: ['messages'],
   issues: ['issues'], costSheet: ['costSheets'], inventory: [], viewings: ['viewings'], brochure: [], experience: [], time: [], tasks: [], team: [], performance: [],
   analyticsLeads: [], analyticsFinance: [], analyticsOverall: [], projects: ['projects','rooms','packages','boq'], residences: [], showcase: [], sourcing: ['trips','stops','quotes','samples'],
-  vendors: ['vendors'], partners: ['partners'], partnersEdit: ['partners'], parkingWaive: [], projectDocs: ['files'], seeAll: [],
+  vendors: ['vendors'], partners: ['partners'], partnersEdit: ['partners'], parkingWaive: [], projectDocs: ['files'], seeAll: [], seeAllLeads: [],
   hrSelf: [], kb: [], hrDesk: ['hrProfiles','hrConfig','holidays','assets','leaves','kras','hrTickets'], hrComp: ['hrComp'], kbEdit: ['kbDocs'], money: [], recordPayments: ['payments','demandCalls','demandLetters'], construction: ['clpStages'], templates: ['templates'], assign: [] };
 function extras_(u) { var x = u.extraAccess; if (typeof x === 'string') { try { x = JSON.parse(x); } catch (e) { x = x.split(/[,\s]+/); } } return (x || []).filter(function (k) { return GRANTS.hasOwnProperty(k); }); }
 var seesMoney_ = function (u) { var x = extras_(u); return ['admin','senior','finance','consultant','bank'].indexOf(u.appRole) >= 0 || x.indexOf('money') >= 0 || x.indexOf('recordPayments') >= 0; };
 var seesAll_ = function (u) { return ['admin','senior','finance','viewer'].indexOf(u.appRole) >= 0 || extras_(u).indexOf('seeAll') >= 0; };
+var leadsAll_ = function (u) { return ['admin','senior','finance','viewer'].indexOf(u.appRole) >= 0 || extras_(u).indexOf('seeAllLeads') >= 0; };   // 15 Dec
 
 /* ───────────────────────── entry ───────────────────────── */
 // 7 Nov (3.6.0): one-time data changes that came with this version. Runs once, on the first request after deploying.
@@ -808,12 +811,24 @@ function delta_(res, have) {
   if (have && typeof have === 'object') Object.keys(res.db).forEach(function (c) { if (tok[c] && have[c] === tok[c]) delete res.db[c]; });
   return res;
 }
+// 15 Dec (3.9.3): someone who sees every client but not every lead (e.g. an advisor given Client 360 access) gets only their
+// own leads, and only the interactions, cost sheets and files of those leads (plus anything they made themselves).
+function ownLeadsOnly_(db, u) {
+  var me = u.name, all = {}, mine = {};
+  var mine_ = function (r) { return r.owner === me || (r.coOwners || []).indexOf(me) >= 0; };
+  db.leads.forEach(function (l) { all[l.id] = 1; if (mine_(l)) mine[l.id] = 1; });
+  var ok = function (id) { return !all[id] || mine[id]; };
+  db.leads = db.leads.filter(function (l) { return mine[l.id]; });
+  db.interactions = db.interactions.filter(function (i) { return ok(i.recordId) || i.by === me || i.nextOwner === me || (i.nextOwners || []).indexOf(me) >= 0; });
+  db.costSheets = db.costSheets.filter(function (x) { return !x.leadId || ok(x.leadId) || x.by === me; });
+  db.files = (db.files || []).filter(function (f) { return ok(f.recordId) || f.by === me; });
+}
 function pull_(u, have) {
   var db = {};
   var V = vers_(COLLECTIONS), deps = null;
   PULL_TOK_ = null;
   if (u.appRole !== 'consultant' && u.appRole !== 'bank') {
-    deps = seesAll_(u) && u.appRole !== 'viewer' ? ['users','hrConfig','hrProfiles'] : DEPS_;   // full views depend only on people and HR settings
+    deps = seesAll_(u) && u.appRole !== 'viewer' ? ['users','hrConfig','hrProfiles'].concat(leadsAll_(u) ? [] : ['leads']) : DEPS_;   // full views depend only on people and HR settings (15 Dec: and on leads when only their own leads are shown)
     var dep = sha_(deps.map(function (c) { return V[c]; }).join('.') + '|' + u.id + '|' + u.appRole + '|' + JSON.stringify(extras_(u)) + '|' + today_() + '|' + VERSION).slice(0, 10);
     PULL_TOK_ = {}; COLLECTIONS.forEach(function (c) { PULL_TOK_[c] = V[c] + '.' + dep; });
   }
@@ -830,7 +845,7 @@ function pull_(u, have) {
   hrScope_(db, u);   // 12 Nov: Accord People, for every role
   if (u.appRole === 'consultant') return { db: consultantView_(db, u), serverTime: now_(), user: publicUser_(u), version: VERSION };
   if (u.appRole === 'bank') return { db: bankView_(db, u), serverTime: now_(), user: publicUser_(u), version: VERSION };
-  if (seesAll_(u) && u.appRole !== 'viewer') return { db: db, serverTime: now_(), user: publicUser_(u), version: VERSION };
+  if (seesAll_(u) && u.appRole !== 'viewer') { if (!leadsAll_(u)) ownLeadsOnly_(db, u); return { db: db, serverTime: now_(), user: publicUser_(u), version: VERSION }; }
 
   var me = u.name, s = db.settings[0] || {};
   var mine_ = function (r) { return r.owner === me || (r.coOwners || []).indexOf(me) >= 0; };
@@ -1058,7 +1073,7 @@ function push_(u, ops) {
       var editAll = extras_(u).indexOf('seeAll') >= 0;   // 4 Nov: ticked "See and edit every client and lead"
       if (u.appRole === 'sales') {
         if (c === 'clients') { var cur = find_('clients', rec.bookingId || rec.id); if (!cur || (!editAll && cur.owner !== u.name && (cur.coOwners || []).indexOf(u.name) < 0)) { refused.push('clients (not yours)'); return; } var xa = extras_(u), safe = strip_(rec, (xa.indexOf('money') >= 0 ? [] : MONEY_FIELDS).concat(xa.indexOf('assign') >= 0 ? [] : ['owner','coOwners']).concat(editAll ? [] : ['status']).concat(['payState','lastPaymentDate','mine','directoryOnly'])); /* 4 Nov: ticked powers lift these limits */ Object.keys(safe).forEach(function (k) { cur[k] = safe[k]; }); rec = cur; }
-        if (c === 'leads') { var cl = find_('leads', rec.id); if (cl && cl.owner && !editAll && cl.owner !== u.name && (cl.coOwners || []).indexOf(u.name) < 0) { refused.push('leads (not yours)'); return; } if (!cl) rec.owner = rec.owner || u.name; }
+        if (c === 'leads') { var cl = find_('leads', rec.id); if (cl && cl.owner && extras_(u).indexOf('seeAllLeads') < 0 && cl.owner !== u.name && (cl.coOwners || []).indexOf(u.name) < 0) { refused.push('leads (not yours)'); return; } if (!cl) rec.owner = rec.owner || u.name; }
         if (c === 'interactions') rec.by = rec.by || u.name;
         if (c === 'tasks' && rec.owner !== u.name) { refused.push('tasks (sales can only add their own)'); return; }
       }
@@ -1077,7 +1092,17 @@ function push_(u, ops) {
       // 7 Nov: editing a payment entry needs a reason; the receipt number and entry number never change
       if (c === 'payments' && before && paymentChanges_(before, rec).length) {
         if (!String(rec.editReason || '').trim()) { refused.push('payments (a reason is needed to edit a payment entry)'); return; }
-        rec.id = before.id; rec.receiptNo = before.receiptNo;
+        rec.id = before.id;
+        // 17 Dec (3.9.4): the receipt number may be corrected by an admin or finance (e.g. Accord issued YSC-170 while the
+        // finance log was already at YSC-182). It must be a YSC-number that no other payment uses; otherwise it stays as it was.
+        var newNo = String(rec.receiptNo || '').trim().toUpperCase();
+        if (newNo !== String(before.receiptNo || '')) {
+          var taken = read_('payments').filter(function (x) { return x.id !== before.id && String(x.receiptNo || '').toUpperCase() === newNo; })[0];
+          if (['admin', 'finance'].indexOf(u.appRole) < 0) { refused.push('payments (only an admin or finance can change a receipt number)'); return; }
+          if (!/^YSC-\d+$/.test(newNo)) { refused.push('payments (receipt number must look like YSC-183)'); return; }
+          if (taken) { refused.push('payments (receipt ' + newNo + ' is already used for residence ' + taken.unit + ')'); return; }
+          rec.receiptNo = newNo;
+        } else rec.receiptNo = before.receiptNo;
         rec.rev = Number(before.rev || 0) + 1; rec.lastEditedBy = u.name; rec.lastEditedAt = now_();
       }
       var newLog = c === 'interactions' && !find_('interactions', rec.id);
@@ -1097,8 +1122,8 @@ function push_(u, ops) {
 /* 2 Nov: who needs to know about a change. New people responsible for a lead or client, everyone when the rate card or
    settings change (with what changed), and the advisor's manager plus admins for a client complaint. */
 // 7 Nov: payment edits. Fields compared, their labels, and the ones that make an edit HIGH.
-var PAY_EDIT_FIELDS = { date: 'Date', amount: 'Amount', tds: 'TDS', unit: 'Residence', payer: 'Received from', towards: 'Towards', mode: 'Mode', instrument: 'Reference', instrumentDate: 'Instrument date', bank: 'Bank', counted: 'Counted in totals', demandLetter: 'Demand letter', thirdParty: 'Paid by', realisation: 'Realisation', note: 'Note' };
-var PAY_HIGH = ['amount', 'tds', 'unit', 'counted', 'demandLetter'];
+var PAY_EDIT_FIELDS = { receiptNo: 'Receipt no.', date: 'Date', amount: 'Amount', tds: 'TDS', unit: 'Residence', payer: 'Received from', towards: 'Towards', mode: 'Mode', instrument: 'Reference', instrumentDate: 'Instrument date', bank: 'Bank', counted: 'Counted in totals', demandLetter: 'Demand letter', thirdParty: 'Paid by', realisation: 'Realisation', note: 'Note' };
+var PAY_HIGH = ['receiptNo', 'amount', 'tds', 'unit', 'counted', 'demandLetter'];
 /* 12 Nov: numbered IDs (I-0266, YSC-L-0212, Q-0080, L-0160, CS-0002) are made in the browser from the records that
    person can see. Advisors see only their own interactions and leads, so two of them could pick the same next number,
    and the later save replaced the earlier one (42 interactions were lost this way, 3 to 11 Nov). A new record whose

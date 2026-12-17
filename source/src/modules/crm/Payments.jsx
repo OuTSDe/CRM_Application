@@ -4,6 +4,7 @@ import { useStore } from '../../lib/store.jsx'
 import { useCrm, letterStatus, NON_BILLED } from '../../lib/calc.js'
 import { fillTemplate, currentRate, lateInterest } from '../../lib/schedule.js'
 import { canRecordPayment, seesMoney } from '../../lib/perms.js'
+import ReceiptImport from './ReceiptImport.jsx'   // 15 Dec: Excel receipt log import
 import { Page, Card, Button, Badge, Grid, Stat, Input } from '../../components/ui.jsx'
 import { ordinal } from '../../components/Tower.jsx'
 import DataTable from '../../components/DataTable.jsx'
@@ -61,7 +62,7 @@ function FinancePayments() {
         <Stat label="Not counted" value={db.payments.length - counted.length} sub="duplicates, bounced, on hold" tone="warn" />
       </Grid>
       {crm.perClient ? null : <div className="note info small">Demand is still worked out from the project-wide demand calls. Check each client's own schedule under <b>Schedule check</b>, then switch to per-client schedules in Admin → Settings → Payment schedule.</div>}
-      <div className="tabs" role="tablist">{[['ledger', 'Ledger'], ['due', 'Outstanding by client'], ['demand', crm.perClient ? 'Raise demand letters' : 'Demand calls'], ['letters', 'Demand letters'], ['forecast', 'Collections forecast'], ['check', 'Schedule check'], ['edits', 'Change log']].map(([v, l]) => <button key={v} role="tab" aria-selected={tab === v} className={'tab' + (tab === v ? ' on' : '')} onClick={() => setTab(v)}>{l}</button>)}</div>
+      <div className="tabs" role="tablist">{[['ledger', 'Ledger'], ['due', 'Outstanding by client'], ['demand', crm.perClient ? 'Raise demand letters' : 'Demand calls'], ['letters', 'Demand letters'], ['forecast', 'Collections forecast'], ['check', 'Schedule check'], ['edits', 'Change log'], ...(canRecordPayment(user) ? [['import', 'Import from Excel']] : [])].map(([v, l]) => <button key={v} role="tab" aria-selected={tab === v} className={'tab' + (tab === v ? ' on' : '')} onClick={() => setTab(v)}>{l}</button>)}</div>
       {tab === 'ledger' && <DataTable rows={db.payments.map((p) => ({ ...p, client: crm.byUnit[p.unit]?.name }))} initialSort={{ key: 'date', dir: 'desc' }} searchKeys={['payer', 'client', 'receiptNo', 'instrument', (p) => String(p.unit)]}
         filters={[{ key: 'counted', label: 'Counted' }, { key: 'mode', label: 'Mode' }, { key: 'towards', label: 'Towards' }]} onRowClick={(p) => nav('/crm/payments/receipt/' + p.id)} rowClass={(p) => p.counted !== 'Yes' && 'row-off'}
         columns={[{ key: 'date', label: 'Date', render: (p) => <span className="nowrap">{d(p.date)}</span> }, { key: 'receiptNo', label: 'Receipt' }, { key: 'unit', label: 'Flat' },
@@ -72,6 +73,7 @@ function FinancePayments() {
       {tab === 'forecast' && <Forecast />}
       {tab === 'check' && <ScheduleCheck />}
       {tab === 'edits' && <PaymentEdits />}
+      {tab === 'import' && canRecordPayment(user) && <ReceiptImport />}
       {tab === 'demand' && crm.perClient && <RaiseDueLetters />}
       {tab === 'due' && <DataTable rows={live.filter((c) => c.outstanding > 0)} initialSort={{ key: 'outstanding', dir: 'desc' }} searchKeys={['name', (c) => String(c.unit)]} onRowClick={(c) => nav('/crm/clients/' + c.id)}
         filters={[{ key: 'age', label: 'Ageing' }, { key: 'funding', label: 'Funding' }]}

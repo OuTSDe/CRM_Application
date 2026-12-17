@@ -1,15 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useStore } from '../../lib/store.jsx'
-import { useCrm } from '../../lib/calc.js'
+import { useCrm, nextReceiptNos } from '../../lib/calc.js'
 import { Modal, Button, DraftNote } from '../../components/ui.jsx'
 import RecordForm, { missingRequired } from '../../components/RecordForm.jsx'
 import { today, inr, words, d } from '../../lib/format.js'
 import { useDraftSlot } from '../../lib/drafts.js'
 
 // 7 Nov: the fields compared when a payment entry is edited, with their labels for the alert and the history
-export const PAY_EDIT_FIELDS = { date: 'Date', amount: 'Amount', tds: 'TDS', unit: 'Residence', payer: 'Received from', towards: 'Towards', mode: 'Mode', instrument: 'Reference', instrumentDate: 'Instrument date',
+export const PAY_EDIT_FIELDS = { receiptNo: 'Receipt no.', date: 'Date', amount: 'Amount', tds: 'TDS', unit: 'Residence', payer: 'Received from', towards: 'Towards', mode: 'Mode', instrument: 'Reference', instrumentDate: 'Instrument date',
   bank: 'Bank', counted: 'Counted in totals', demandLetter: 'Demand letter', thirdParty: 'Paid by', realisation: 'Realisation', note: 'Note' }
-export const PAY_HIGH = ['amount', 'tds', 'unit', 'counted', 'demandLetter']
+export const PAY_HIGH = ['receiptNo', 'amount', 'tds', 'unit', 'counted', 'demandLetter']
 const show = (k, x) => (x === undefined || x === null || x === '' ? '(blank)' : ['amount', 'tds'].includes(k) ? inr(x) : ['date', 'instrumentDate'].includes(k) ? d(x) : String(x))
 export function paymentDiff(before, after) {
   return Object.keys(PAY_EDIT_FIELDS).filter((k) => String(before?.[k] ?? '') !== String(after?.[k] ?? '')).map((k) => ({ field: k, label: PAY_EDIT_FIELDS[k], from: before?.[k] ?? '', to: after?.[k] ?? '' }))
@@ -26,7 +26,7 @@ const FIELDS = (units = [], letters = []) => [
   { k: 'note', l: 'Note', t: 'textarea', span: 'all' },
 ]
 export default function PaymentForm({ open, onClose, unit, edit }) {
-  const { db, user, upsert, nextId, notify, upload, backend, pushNote } = useStore()
+  const { db, user, upsert, nextId, notify, upload, backend, pushNote, settings } = useStore()
   const crm = useCrm()
   const here = (window.location.hash || '').slice(1).split('?')[0] || '/'
   const dkey = edit ? 'pay:edit:' + edit.id : 'pay:new:' + (unit || 'any')
@@ -49,7 +49,8 @@ export default function PaymentForm({ open, onClose, unit, edit }) {
   const openL = useMemo(() => crm.letters.filter((x) => String(x.unit) === String(v.unit) && (!['Paid', 'Withdrawn'].includes(x.state) || x.id === edit?.demandLetter)).sort((a, b) => String(a.date).localeCompare(String(b.date))), [crm.letters, v.unit, edit])
   const base = FIELDS(units, openL.map((x) => ({ value: x.id, label: `${x.id} · ${x.callId} · balance ${inr(x.balance)}` })))
   // 7 Nov: editing keeps the receipt number; a reason is required and goes to the admins with the change
-  const F = edit ? [{ k: 'receiptNo', l: 'Receipt no. (cannot change)', ro: true }, ...base, { k: 'editReason', l: 'Reason for this change', t: 'textarea', req: true, span: 'all', hint: 'Admins are told about every change, with this reason' }] : base
+  const canFixNo = ['admin', 'finance'].includes(user?.appRole)   // 17 Dec: correct a wrongly issued receipt number
+  const F = edit ? [canFixNo ? { k: 'receiptNo', l: 'Receipt no.', hint: 'Admins and finance can correct it to the number in the finance log (e.g. YSC-183). It must not be used by another receipt.' } : { k: 'receiptNo', l: 'Receipt no. (cannot change)', ro: true }, ...base, { k: 'editReason', l: 'Reason for this change', t: 'textarea', req: true, span: 'all', hint: 'Admins are told about every change, with this reason' }] : base
   useEffect(() => { if (!edit && sv && openL.length && !v.demandLetter) setV((s0) => ({ ...s0, demandLetter: openL[0].id })) }, [v.unit, openL.length]) // eslint-disable-line
   const change = (x) => { const nu = x.unit !== v.unit ? crm.byUnit[x.unit] : null;
     setV(nu ? { ...x, unit: x.unit, payer: edit ? x.payer : nu.name, demandLetter: '' } : x) }
@@ -61,7 +62,13 @@ export default function PaymentForm({ open, onClose, unit, edit }) {
     return true
   }
   const saveEdit = () => {
-    const rec = { ...edit, ...v, id: edit.id, receiptNo: edit.receiptNo, unit: Number(v.unit), amount: Number(v.amount), tds: v.tds === '' || v.tds == null ? '' : Number(v.tds),
+    const newNo = canFixNo ? String(v.receiptNo || '').trim().toUpperCase() : edit.receiptNo
+    if (newNo !== edit.receiptNo) {
+      if (!/^YSC-\d+$/.test(newNo)) { notify('Receipt number must look like YSC-183', 'bad'); return }
+      const taken = db.payments.find((p) => p.id !== edit.id && String(p.receiptNo || '').toUpperCase() === newNo)
+      if (taken) { notify(`${newNo} is already used for residence ${taken.unit} (${taken.payer || ''})`, 'bad'); return }
+    }
+    const rec = { ...edit, ...v, id: edit.id, receiptNo: newNo, unit: Number(v.unit), amount: Number(v.amount), tds: v.tds === '' || v.tds == null ? '' : Number(v.tds),
       rev: Number(edit.rev || 0) + 1, lastEditedBy: user.name, lastEditedAt: new Date().toISOString(), editReason: String(v.editReason || '').trim() }
     const ch = paymentDiff(edit, rec)
     if (!ch.length) { notify('Nothing has changed', 'warn'); return }
@@ -82,8 +89,7 @@ export default function PaymentForm({ open, onClose, unit, edit }) {
   const save = async () => {
     if (!checks()) return
     if (edit) return saveEdit()
-    const recNos = db.payments.map((p) => Number(String(p.receiptNo || '').replace(/\D/g, ''))).filter(Boolean)
-    const receiptNo = 'YSC-' + String(Math.max(0, ...recNos) + 1).padStart(3, '0')
+    const [receiptNo] = nextReceiptNos(db.payments, settings)   // 17 Dec: also follows Settings › next receipt number
     let proofUrl = ''
     if (file && backend) proofUrl = await upload(file, `Clients/${v.unit} ${c?.name || ''}/05 Receipts`.replace(/ \//, '/'), `${v.unit}_${c?.clientId || ''}_payment-proof_${receiptNo}_${v.date}`, { kind: 'client', recordId: c?.bookingId || '', label: `${v.unit} ${c?.name || ''}`, category: 'Payments & Tax', doc: 'payment proof ' + receiptNo }).catch(() => '')
     const r = upsert('payments', { ...v, unit: Number(v.unit), amount: Number(v.amount), id: nextId('payments', 'L-', 4), entryNo: undefined, receiptNo, origUnit: String(v.unit), tcOnReceipt: c?.tc || '', proofUrl }, { action: 'payment recorded' })
@@ -96,7 +102,7 @@ export default function PaymentForm({ open, onClose, unit, edit }) {
       {confirm && <Button onClick={() => setConfirm(null)}>Back to the form</Button>}
       <Button variant="primary" onClick={save}>{edit ? (confirm ? 'Yes, save the change' : 'Review the change') : 'Save and open receipt'}</Button></>}>
       <DraftNote at={slot.restoredAt} onDiscard={() => { slot.discard(); setConfirm(null) }} />
-      {edit && <div className="note warn small">Edits apply straight away and every admin is told, with the reason. The receipt number stays the same and the receipt shows it was revised. To cancel a receipt, set <b>Counted in totals</b> to No.</div>}
+      {edit && <div className="note warn small">Edits apply straight away and every admin is told, with the reason. The receipt shows it was revised.{canFixNo ? ' Admins and finance can also correct the receipt number (only to a number no other receipt uses).' : ' The receipt number stays the same.'} To cancel a receipt, set <b>Counted in totals</b> to No.</div>}
       {confirm ? <div>
         <p style={{ marginTop: 0 }}>You are changing receipt <b>{edit.receiptNo || edit.id}</b>:</p>
         <table className="table dense"><thead><tr><th>Field</th><th>Now</th><th>Will be</th></tr></thead>

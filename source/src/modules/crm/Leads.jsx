@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, Link, useSearchParams } from 'react-router-dom'
 import { useStore } from '../../lib/store.jsx'
 import { useCrm } from '../../lib/calc.js'
-import { canWrite, canAssignTasks, seesAll } from '../../lib/perms.js'
+import { canWrite, canAssignTasks, seesAll, seesAllLeads } from '../../lib/perms.js'
 import { OPS, DEFAULT_TEMPLATES } from '../../lib/seed.js'
 import { Page, Card, Button, Badge, Modal, Grid, Stat, KV, Chips, Seg, DraftNote } from '../../components/ui.jsx'
 import { useDraftSlot } from '../../lib/drafts.js'
@@ -126,7 +126,7 @@ export function Leads() {
   const close = () => { addSlot.close(); setErrs({}); setWhy('') }
   useEffect(() => { if (qs.get('draft') === 'lead:new' && !add) { openAdd({ date: t, stage: 'New', temperature: 'Warm', owner: user.name, interests: [] }); const n = new URLSearchParams(qs); n.delete('draft'); setQs(n, { replace: true }) } }, []) // eslint-disable-line
   return (
-    <Page title="Leads and prospects" back="/" backLabel="Dashboard" subtitle={seesAll(user) ? 'Every enquiry, walk-in, cold call and referral, across the team.' : 'Leads assigned to you. Open one to log a call, plan a private viewing or convert it to a booking.'}
+    <Page title="Leads and prospects" back="/" backLabel="Dashboard" subtitle={seesAllLeads(user) ? 'Every enquiry, walk-in, cold call and referral, across the team.' : 'Leads assigned to you. Open one to log a call, plan a private viewing or convert it to a booking.'}
       actions={canWrite(user, 'leads') && <>
         <Button onClick={() => setView(view === 'inbox' ? 'open' : 'inbox')}>{view === 'inbox' ? 'Back to leads' : `Inbox${inbox.length ? ' (' + inbox.length + ')' : ''}`}</Button>
         <Button onClick={() => setPaste('')}>Paste an enquiry</Button>

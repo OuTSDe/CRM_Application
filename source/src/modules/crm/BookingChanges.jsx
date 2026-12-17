@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react'
 import { useStore } from '../../lib/store.jsx'
 import { RELEASE } from '../../lib/parking.js'
-import { useCrm, BOOKED, CANCELLING } from '../../lib/calc.js'
+import { useCrm, BOOKED, CANCELLING, nextReceiptNos } from '../../lib/calc.js'
 import { cancellationCalc, lateInterest } from '../../lib/schedule.js'
 import { canRecordPayment, canAssignTasks } from '../../lib/perms.js'
 import { DEFAULT_TEMPLATES } from '../../lib/seed.js'
@@ -215,7 +215,7 @@ export function CancellationCard({ c }) {
 // Moving a booking to another residence: the old booking is closed as Transferred, a new one opens on the new residence,
 // and the payments move with the client: cancelled on the old residence, re-issued on the new one (3 Dec).
 function TransferBooking({ c, open, onClose }) {
-  const { db, user, upsert, notify, nextId } = useStore()
+  const { db, user, upsert, notify, nextId, settings } = useStore()
   const crm = useCrm()
   const [to, setTo] = useState('')
   const [why, setWhy] = useState('')
@@ -231,11 +231,10 @@ function TransferBooking({ c, open, onClose }) {
     // on the old booking, not counted), and the same amount is re-issued on the new residence under the new booking ID
     // with a new receipt number, dated the day the money was originally received. Admins see every step in Payment changes.
     const oldPays = db.payments.filter((p) => String(p.unit) === String(raw.unit) && (!p.bookingId || p.bookingId === raw.bookingId) && p.transferCancelled !== 'Yes')
-    const recNos = db.payments.map((p) => Number(String(p.receiptNo || '').replace(/\D/g, ''))).filter(Boolean)
-    let nextRec = Math.max(0, ...recNos) + 1
+    const newNos = nextReceiptNos(db.payments, settings, oldPays.length)   // 17 Dec: same numbering as Record payment
     const now = new Date().toISOString(), moved = []
     oldPays.sort((a, b) => String(a.date).localeCompare(String(b.date))).forEach((p) => {
-      const receiptNo = 'YSC-' + String(nextRec++).padStart(3, '0')
+      const receiptNo = newNos.shift()
       const newId = nextId('payments', 'L-', 4)
       upsert('payments', { ...p, id: newId, unit: Number(u.unit), bookingId, receiptNo, entryNo: undefined, origUnit: String(raw.unit), demandLetter: '', tcOnReceipt: '', rev: 0, editReason: '', editKind: '', lastEditedBy: '', lastEditedAt: '',
         reissuedFrom: p.receiptNo || p.id, reissuedFromUnit: String(raw.unit), reissuedFromBooking: raw.bookingId, reissuedOn: today(), reissuedBy: user.name,

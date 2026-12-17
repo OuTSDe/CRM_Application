@@ -142,7 +142,10 @@ export const ACCESS = [
     { key: 'vendors', label: 'Vendor directory', mod: 'vendors', roles: R('vendors'), writes: ['vendors'], ws: 'vendors' },
   ] },
   { group: 'Extra powers', ws: '', items: [
-    { key: 'seeAll', label: 'See and edit every client and lead, not only their own', roles: ['admin', 'senior', 'finance', 'viewer', 'consultant'], writes: [] },
+    // 15 Dec: split in two. "Every client" no longer opens every lead: advisors given Client 360 access (Medha) see only their own
+    // leads unless the second tick is given too. Sales Head (senior), finance and admins have both by their role.
+    { key: 'seeAll', label: 'See and edit every client (Client 360, payments, documents), not only their own', roles: ['admin', 'senior', 'finance', 'viewer', 'consultant'], writes: [] },
+    { key: 'seeAllLeads', label: 'See and edit every lead, not only their own', roles: ['admin', 'senior', 'finance', 'viewer', 'consultant'], writes: [] },
     { key: 'money', label: 'See amounts: consideration, payments, outstanding', roles: ['admin', 'senior', 'finance', 'consultant', 'bank'], writes: [] },
     { key: 'recordPayments', label: 'Record payments and issue receipts (includes seeing amounts)', roles: ['admin', 'finance'], writes: ['payments', 'demandCalls', 'demandLetters'] },
     { key: 'construction', label: 'Update construction stages', roles: ['admin', 'finance'], writes: ['clpStages'] },
@@ -168,6 +171,7 @@ export const canWrite = (u, coll) => {
 export const isAdmin = (u) => u?.appRole === 'admin'
 export const seesMoney = (u) => has(u, 'money') || has(u, 'recordPayments')   // recording payments needs the amounts
 export const seesAll = (u) => has(u, 'seeAll')
+export const seesAllLeads = (u) => has(u, 'seeAllLeads')
 export const canAssignTasks = (u) => has(u, 'assign')
 export const canEditTemplates = (u) => has(u, 'templates')
 export const canRecordPayment = (u) => has(u, 'recordPayments')
@@ -219,10 +223,20 @@ export function scopeHr(out, full, u) {
     kbAcks: (full.kbAcks || []).filter((a) => a.userId === u.id),
     hrComp: (full.hrComp || []).filter((c) => c.userId === u.id) }
 }
+// 15 Dec: every client but only their own leads (the same as ownLeadsOnly_ in Code.gs)
+function ownLeadsOnly(db, u) {
+  const me = u.name, isMine = (r) => r.owner === me || (Array.isArray(r.coOwners) && r.coOwners.includes(me))
+  const all = new Set(db.leads.map((l) => l.id)), mine = new Set(db.leads.filter(isMine).map((l) => l.id))
+  const ok = (id) => !all.has(id) || mine.has(id)
+  return { ...db, leads: db.leads.filter(isMine),
+    interactions: db.interactions.filter((i) => ok(i.recordId) || i.by === me || i.nextOwner === me || (i.nextOwners || []).includes(me)),
+    costSheets: db.costSheets.filter((x) => !x.leadId || ok(x.leadId) || x.by === me),
+    files: (db.files || []).filter((f) => ok(f.recordId) || f.by === me) }
+}
 function scopeCore(db, u, derive) {
   if (u?.appRole === 'consultant') return redactForConsultant(db, u)
   if (u?.appRole === 'bank') return scopeForBank(db, u)
-  if (!u || seesAll(u) && u.appRole !== 'viewer') return db
+  if (!u || seesAll(u) && u.appRole !== 'viewer') return !u || seesAllLeads(u) ? db : ownLeadsOnly(db, u)
   const me = u.name
   const crm = derive ? derive(db) : null
   // 2 Nov: a lead or client can have several people responsible (owner + coOwners)

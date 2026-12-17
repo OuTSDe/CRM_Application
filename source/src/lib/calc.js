@@ -123,11 +123,22 @@ export const cornerPlcOf = (rateCard) => rateCard?.cornerPlc || DEFAULT_CORNER_P
 export const isCorner = (unit, rateCard) => !!unit && (cornerPlcOf(rateCard).positions?.[unit.band] || []).includes(unit.pos)
 export const cornerPlcFor = (unit, rateCard) => (isCorner(unit, rateCard) ? n(cornerPlcOf(rateCard).amount) : 0)
 
+// 17 Dec: receipt numbers. Accord continues the YSC- series after the highest number it holds OR the "next receipt number"
+// set in Admin › Settings (to keep in step with the finance team's Excel log), whichever is higher; a number in use is skipped.
+export function nextReceiptNos(payments, settings, count = 1) {
+  const used = new Set((payments || []).map((p) => String(p.receiptNo || '').toUpperCase()))
+  let k = Math.max(Math.max(0, ...(payments || []).map((p) => Number(String(p.receiptNo || '').replace(/\D/g, ''))).filter(Boolean)) + 1, Number(settings?.receiptNext) || 0)
+  const out = []
+  while (out.length < count) { const no = 'YSC-' + String(k++).padStart(3, '0'); if (!used.has(no)) out.push(no) }
+  return out
+}
+
 // Cost sheet maths (rate card from Settings; floor rise from the configured start floor)
 // plcAmount: a lump-sum PLC typed on the cost sheet; left empty, the corner PLC for the residence applies.
 // 30 Nov: parkingWaived puts the car parks on the sheet at ₹0 (only people with the 'parkingWaive' tick can set it).
 // The floor-rise line carries calc: true so the client document shows only its amount; the working is on the build panel.
-export function costSheet({ unit, rateCard, rate, discountPct = 0, plc = 0, plcAmount, terrace = 0, parking = 1, parkingWaived = false, funding = 'Self', plans, roundTo = 0 }) {
+// 15 Dec: parkingRate is a car park rate typed on the cost sheet (₹ per slot, covered and additional); empty uses the rate card.
+export function costSheet({ unit, rateCard, rate, discountPct = 0, plc = 0, plcAmount, terrace = 0, parking = 1, parkingWaived = false, parkingRate, funding = 'Self', plans, roundTo = 0 }) {
   const area = n(unit?.area)
   const base = n(rate ?? rateCard.baseRate) * (1 - n(discountPct) / 100)
   const riseFloors = Math.max(0, n(unit?.floor) - n(rateCard.floorRiseStart))
@@ -141,7 +152,7 @@ export function costSheet({ unit, rateCard, rate, discountPct = 0, plc = 0, plcA
       return [{ label: `Preferential location charges (PLC)${lump && corner ? ', corner residence' : ''}`, qty: lump ? 1 : 0, rate: lump, amount: lump }] })(),
     { label: 'Private terrace area charge', qty: n(terrace || unit?.terrace), rate: n(rateCard.terraceRate), amount: n(terrace || unit?.terrace) * n(rateCard.terraceRate) },
     // 2 Nov: the car parks that come with the type, and additional ones at their own rate (Admin → rate card)
-    ...(() => { const ent = Math.min(n(parking), n(rateCard.parkingSlots?.[unit?.type] ?? 1)), extra = Math.max(0, n(parking) - ent), xr = parkingWaived ? 0 : n(rateCard.parkingExtraRate || rateCard.parkingRate), pr = parkingWaived ? 0 : n(rateCard.parkingRate)
+    ...(() => { const ent = Math.min(n(parking), n(rateCard.parkingSlots?.[unit?.type] ?? 1)), extra = Math.max(0, n(parking) - ent), own = parkingRate !== undefined && parkingRate !== null && parkingRate !== '', xr = parkingWaived ? 0 : own ? n(parkingRate) : n(rateCard.parkingExtraRate || rateCard.parkingRate), pr = parkingWaived ? 0 : own ? n(parkingRate) : n(rateCard.parkingRate)
       const w = parkingWaived ? ' (complimentary)' : ''
       return [{ label: 'Covered car parking' + w, qty: ent, rate: pr, amount: ent * pr, show: parkingWaived && ent > 0 }, { label: 'Additional car parking' + w, qty: extra, rate: xr, amount: extra * xr, show: parkingWaived && extra > 0 }] })(),
   ]

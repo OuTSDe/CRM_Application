@@ -4,11 +4,17 @@ import { Select, cx } from './ui.jsx'
 // Searchable table with one "Sort and filter" control instead of a row of buttons (30 Oct: fewer buttons, more intuitive).
 // columns: [{ key, label, render?, sortValue?, align?, width?, sort:false }]
 // filters: [{ key, label, get?, options? }]   views: [{ value, label, test(row) }]
-export default function DataTable({ rows, columns, searchKeys = [], filters = [], views, defaultView, onRowClick, pageSize = 60, initialSort, toolbar, empty = 'No records match.', rowClass, dense }) {
-  const [q, setQ] = useState('')
-  const [f, setF] = useState({})
-  const [view, setView] = useState(defaultView || views?.[0]?.value || '')
-  const [sort, setSort] = useState(initialSort || null)
+// 15 Dec: search, filters, "Show" and sort are kept for the browser session, per page and table, so opening a record and
+// coming back (e.g. Leads filtered to Advisor = Cyril) keeps the selection. "Clear" resets it.
+const saved = (key) => { try { return JSON.parse(sessionStorage.getItem(key) || 'null') || {} } catch (e) { return {} } }
+export default function DataTable({ rows, columns, searchKeys = [], filters = [], views, defaultView, onRowClick, pageSize = 60, initialSort, toolbar, empty = 'No records match.', rowClass, dense, saveKey }) {
+  const key = 'accord.dt:' + (saveKey || String(typeof window !== 'undefined' ? window.location.hash || window.location.pathname : '').split('?')[0] + ':' + columns.map((c) => c.key).join(','))
+  const [init] = useState(() => saved(key))
+  const [q, setQ] = useState(init.q || '')
+  const [f, setF] = useState(init.f || {})
+  const [view, setView] = useState(init.view && (!views || views.some((x) => x.value === init.view)) ? init.view : defaultView || views?.[0]?.value || '')
+  const [sort, setSort] = useState(init.sort !== undefined ? init.sort : initialSort || null)
+  useEffect(() => { try { sessionStorage.setItem(key, JSON.stringify({ q, f, view, sort })) } catch (e) { /* storage full or blocked */ } }, [key, q, f, view, sort])
   const [limit, setLimit] = useState(pageSize)
   const [open, setOpen] = useState(false)
   const box = useRef(null)
@@ -54,7 +60,7 @@ export default function DataTable({ rows, columns, searchKeys = [], filters = []
               const opts = fl.options || [...new Set(rows.map((x) => (fl.get ? fl.get(x) : x[fl.key])).filter((v) => v !== undefined && v !== null && v !== ''))].sort()
               return <label key={fl.key} className="field"><span className="field-label">{fl.label}</span><Select options={opts} value={f[fl.key]} placeholder="Any" onChange={(e) => setF({ ...f, [fl.key]: e.target.value })} /></label>
             })}</div>}
-            <div className="row between"><button type="button" className="btn btn-ghost btn-sm" onClick={() => { setF({}); setSort(initialSort || null); setView(defaultView || views?.[0]?.value || '') }}>Clear</button><button type="button" className="btn btn-sm" onClick={() => setOpen(false)}>Done</button></div>
+            <div className="row between"><button type="button" className="btn btn-ghost btn-sm" onClick={() => { setF({}); setQ(''); setSort(initialSort || null); setView(defaultView || views?.[0]?.value || '') }}>Clear</button><button type="button" className="btn btn-sm" onClick={() => setOpen(false)}>Done</button></div>
           </div>}
         </div>}
       </div>

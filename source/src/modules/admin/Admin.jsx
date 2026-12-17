@@ -138,6 +138,7 @@ export function AdminSettings() {
       <ClpMasterCard s={s} setS={setS} sum={clpSum} />
       <div className="grid g2">
         <Card title="Cost sheet terms (one per line)"><Textarea rows={9} value={(s.terms || []).join('\n')} onChange={(e) => setS({ ...s, terms: e.target.value.split('\n').filter(Boolean) })} /></Card>
+        <Card title="Receipt numbers"><div className="form fc2"><Field label="Next receipt number" hint={`17 Dec: Accord gives the next receipt this number, or the number after the highest one in Accord, whichever is higher, and skips numbers already used. Set it to the next free number in the finance team's log (e.g. 183 when the log ends at YSC-182).`}><Input type="number" min={1} value={s.receiptNext || ''} placeholder="automatic" onChange={(e) => setS({ ...s, receiptNext: e.target.value === '' ? '' : Number(e.target.value) })} /></Field></div></Card>
         <Card title="Receipt notes (one per line)"><Textarea rows={9} value={(s.receiptNotes || []).join('\n')} onChange={(e) => setS({ ...s, receiptNotes: e.target.value.split('\n').filter(Boolean) })} /></Card>
       </div>
       <div className="grid g3">

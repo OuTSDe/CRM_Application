@@ -37,7 +37,10 @@ export default function CostSheet() {
   const listRate = n(rc.baseRate) * (1 - n(v.discountPct) / 100)
   const rate = v.finalRate !== '' && v.finalRate !== undefined ? n(v.finalRate) : listRate
   const effDisc = n(rc.baseRate) ? (1 - rate / n(rc.baseRate)) * 100 : 0
-  const needsApproval = effDisc > n(rc.approvalAbove) + 1e-9
+  // 15 Dec: car park rate can be typed (Anuradha, Telegram). Below the rate card it waits for admin approval like a discount.
+  const parkTyped = v.parkingRate === '' || v.parkingRate === undefined || v.parkingRate === null ? '' : n(v.parkingRate)
+  const parkBelow = parkTyped !== '' && !v.parkingWaived && parkTyped < n(rc.parkingRate)
+  const needsApproval = effDisc > n(rc.approvalAbove) + 1e-9 || parkBelow
   const parkDefault = rc.parkingSlots?.[unit?.type] ?? 1
   // entitlement plus a capped number of extra car parks (Admin → rate card: parkingExtraMax, 2 by default).
   // 8 Nov: admins can promise more (3 and 4 BHK commitments of 4 or more); the parking check shows what is left.
@@ -50,7 +53,7 @@ export default function CostSheet() {
   const plcTyped = v.plcAmount === '' || v.plcAmount === undefined || v.plcAmount === null ? '' : n(v.plcAmount)
   const plcAmount = plcTyped !== '' && !canRound && plcTyped < autoPlc ? autoPlc : plcTyped
   const canWaivePark = hasAccess(user, 'parkingWaive')   // 30 Nov: Cyril and admins
-  const cs = useMemo(() => unit && costSheet({ unit, rateCard: rc, rate, plc: v.plc, plcAmount, parking: v.parking, parkingWaived: !!v.parkingWaived, funding: v.funding === 'Bank loan' ? 'Bank loan' : 'Self', plans: settings.plans, roundTo: v.roundTo }), [unit, rc, rate, v.plc, plcAmount, v.parking, v.parkingWaived, v.funding, settings.plans, v.roundTo])
+  const cs = useMemo(() => unit && costSheet({ unit, rateCard: rc, rate, plc: v.plc, plcAmount, parking: v.parking, parkingWaived: !!v.parkingWaived, parkingRate: parkTyped, funding: v.funding === 'Bank loan' ? 'Bank loan' : 'Self', plans: settings.plans, roundTo: v.roundTo }), [unit, rc, rate, v.plc, plcAmount, v.parking, v.parkingWaived, parkTyped, v.funding, settings.plans, v.roundTo])
   // 8 Nov: the car parks this residence would be allotted if booked now (indicative)
   const park = useMemo(() => unit ? proposeForUnit({ parking: db.parking, clients: crm.clients, units: crm.units, settings, unit: unit.unit, count: n(v.parking) }) : { slots: [] }, [unit, db.parking, crm.clients, crm.units, settings, v.parking])
   const rep0 = db.users.find((x) => x.name === (lead?.owner || v.preparedBy || user.name)) || user
@@ -65,7 +68,7 @@ export default function CostSheet() {
       name: lead?.name || v.name || '', owner: lead?.owner || user.name, preparedBy: v.preparedBy || user.name, status: needsApproval && !['Approved', 'Converted'].includes(status) ? 'Pending approval' : status === 'Draft' ? 'Ready' : status, ...patch }
     const r = upsert('costSheets', rec, { action: patch.status ? patch.status.toLowerCase() : 'saved' })
     if (r) cdraft.clear()
-    if (r) { setV(r); notify(r.status === 'Pending approval' ? `Saved. ${effDisc.toFixed(1)}% is above ${rc.approvalAbove}%, so it waits for admin approval.` : 'Cost sheet saved') }
+    if (r) { setV(r); notify(r.status === 'Pending approval' ? (parkBelow && effDisc <= n(rc.approvalAbove) + 1e-9 ? 'Saved. The car park rate is below the rate card, so it waits for admin approval.' : `Saved. ${effDisc.toFixed(1)}% is above ${rc.approvalAbove}%, so it waits for admin approval.`) : 'Cost sheet saved') }
     return r
   }
   const pending = db.costSheets.filter((s) => s.status === 'Pending approval')
@@ -97,10 +100,11 @@ export default function CostSheet() {
               <Field label="Final rate (₹/sft)" hint="Only change for a negotiated rate; it is checked against the approval limit"><Input type="number" value={v.finalRate} disabled={locked} placeholder={String(listRate)} onChange={(e) => set('finalRate', e.target.value === '' ? '' : Number(e.target.value))} /></Field>
               <Field label="Preferential location charges (₹)" hint={unit ? (autoPlc ? `Corner residence: ${inr(autoPlc)} added automatically.${canRound ? ' Type another amount to change it, 0 to remove it.' : ' You can add more; only an admin or senior sales can lower it.'}` : 'Not a corner residence. Type an amount to add a PLC.') : ''}><Input type="number" min={0} value={v.plcAmount ?? ''} disabled={locked || !unit} placeholder={String(autoPlc)} onChange={(e) => set('plcAmount', e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))} /></Field>
               <Field label="Car parks" hint={unit ? `${parkDefault} with a ${unit.type}, up to ${parkMax - parkDefault} more${isAdmin(user) ? '' : ' (an admin can promise more)'}` : ''}><Input type="number" min={0} max={parkMax} value={v.parking} disabled={locked} onChange={(e) => set('parking', Math.max(0, Math.min(parkMax, Number(e.target.value))))} /></Field>
+              <Field label="Car park rate (₹ per slot)" hint={v.parkingWaived ? 'Waived: car parks are at ₹0 on this sheet' : parkBelow ? `Below the rate card (${inr(rc.parkingRate)}): the sheet goes to an admin for approval` : `Empty uses the rate card: ${inr(rc.parkingRate)} per slot`}><Input type="number" min={0} value={v.parkingRate ?? ''} disabled={locked || !unit || !!v.parkingWaived} placeholder={String(n(rc.parkingRate))} onChange={(e) => set('parkingRate', e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))} /></Field>
             </div>
             {unit && (canWaivePark || v.parkingWaived) && <label className="small" style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10 }}><input type="checkbox" checked={!!v.parkingWaived} disabled={locked || !canWaivePark} onChange={(e) => set('parkingWaived', e.target.checked)} /> Car park charges waived: the car parks go on this sheet at ₹0{!canWaivePark && ' (set by Cyril or an admin)'}</label>}
             {unit && cs && (() => { const fr = cs.lines.find((l) => l.calc); return <p className="small muted" style={{ margin: '10px 0 0' }}>Floor rise working (not shown on the client's cost sheet): {cs.riseFloors} floors above the {rc.floorRiseStart}th × ₹{n(rc.floorRisePerFloor).toLocaleString('en-IN')} = ₹{n(cs.riseRate).toLocaleString('en-IN')}/sft × {n(cs.area).toLocaleString('en-IN')} sft = <b>{inr(fr?.amount || 0)}</b></p> })()}
-            <p className="small" style={{ margin: '10px 0 0' }}>Effective founding privilege: <b>{effDisc.toFixed(2)}%</b> {needsApproval ? <Badge tone="warn">Needs approval (above {rc.approvalAbove}%)</Badge> : <Badge tone="good">Within limit</Badge>}</p>
+            <p className="small" style={{ margin: '10px 0 0' }}>Effective founding privilege: <b>{effDisc.toFixed(2)}%</b> {needsApproval ? <Badge tone="warn">{parkBelow && effDisc <= n(rc.approvalAbove) + 1e-9 ? 'Needs approval (car park rate below the rate card)' : `Needs approval (above ${rc.approvalAbove}%)`}</Badge> : <Badge tone="good">Within limit</Badge>}</p>
           </Card>
           {unit && <Card title="Car parking we will allot" actions={<span className="small muted">{park.note}</span>}>
             {park.slots.length ? <ParkInset slots={park.slots} parking={db.parking} /> : <p className="muted small" style={{ margin: 0 }}>No car park on this sheet.</p>}
